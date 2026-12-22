@@ -285,8 +285,85 @@ public class GlobikClientTest implements FabricClientGameTest {
 			check(far != null && Blocks.SNOW != null, "finished");
 		}
 
+		this.realTerrain();
+
 		if (failures > 0) {
 			throw new AssertionError(failures + " GLOBIK checks failed");
+		}
+	}
+
+	/** Ordinary hills, trees and rivers, because a flat test world hides walking problems. */
+	private void realTerrain() {
+		try (TestSingleplayerContext world = this.context.worldBuilder().setUseConsistentSettings(false).adjustSettings(ui -> ui.setSeed("globik")).create()) {
+			this.server = world.getServer();
+			world.getConnection().waitForChunksRender();
+			this.cmd("gamerule spawn_mobs false");
+			this.cmd("gamerule advance_time false");
+			this.cmd("difficulty normal");
+			this.cmd("time set noon");
+			this.cmd("kill @e[type=!player]");
+			BlockPos home = this.server.computeOnServer(s -> player(s).blockPosition());
+			int[] phases = {1, 1, 1, 2, 4, 6, 9, 10};
+
+			for (int run = 0; run < phases.length; run++) {
+				int phase = phases[run];
+				int px = home.getX() + 24 * (run % 4) - 36;
+				int pz = home.getZ() + 40 * (run / 4) - 20;
+				this.cmd("gamemode survival @a");
+				this.cmd("effect give @a resistance infinite 4 true");
+				this.cmd("spreadplayers " + px + " " + pz + " 0 1 false @a");
+				this.context.waitTicks(20);
+				GlobikEntity walker = this.server.computeOnServer(s -> {
+					ServerLevel level = s.overworld();
+					int x = player(s).blockPosition().getX() + 17;
+					int z = player(s).blockPosition().getZ() + 6;
+					GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.COMMAND);
+					globik.snapTo(x + 0.5, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z + 0.5, 90, 0);
+					globik.setHealth(phase == 1 ? 400 : 400 - 40 * (phase - 1) - 1);
+					globik.setPersistenceRequired();
+					level.addFreshEntity(globik);
+					globik.setTarget(player(s));
+					return globik;
+				});
+				Vec3 start = walker.position();
+				double before = this.server.computeOnServer(s -> (double) walker.distanceTo(player(s)));
+				double closest = before;
+
+				for (int i = 0; i < 160; i++) {
+					this.context.waitTick();
+					closest = Math.min(closest, this.server.computeOnServer(s -> (double) walker.distanceTo(player(s))));
+				}
+
+				this.context.takeScreenshot("terrain-" + run + "-phase-" + phase);
+				check(closest < 9.5, "hills, phase " + phase + ": gets to the player, " + before + " -> " + closest + " blocks, from " + start + " to " + walker.position());
+				this.cmd("kill @e[type=!player]");
+				this.context.waitTicks(25);
+			}
+
+			// Left alone he should go for a stroll.
+			this.cmd("gamemode creative @a");
+			this.cmd("spreadplayers " + home.getX() + " " + home.getZ() + " 0 1 false @a");
+			this.context.waitTicks(20);
+			GlobikEntity idle = this.server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				int x = player(s).blockPosition().getX() + 8;
+				int z = player(s).blockPosition().getZ();
+				GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.COMMAND);
+				globik.snapTo(x + 0.5, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z + 0.5, 90, 0);
+				level.addFreshEntity(globik);
+				return globik;
+			});
+			double walked = 0;
+			Vec3 last = idle.position();
+
+			for (int i = 0; i < 60; i++) {
+				this.context.waitTicks(10);
+				Vec3 now = this.server.computeOnServer(s -> idle.position());
+				walked += now.subtract(last).horizontalDistance();
+				last = now;
+			}
+
+			check(walked > 5, "hills: strolls around when nobody is there to chase, " + walked + " blocks in 30 seconds");
 		}
 	}
 }
