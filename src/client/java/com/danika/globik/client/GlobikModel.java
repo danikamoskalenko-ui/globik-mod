@@ -13,6 +13,8 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 	private final ModelPart head;
 	private final ModelPart jaw;
 	private final ModelPart marshmallow;
+	private final ModelPart bowtie;
+	private final ModelPart marshmallowBowtie;
 
 	public GlobikModel(ModelPart root) {
 		super(root);
@@ -24,6 +26,8 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 		this.head = this.body.getChild("head");
 		this.jaw = this.head.getChild("jaw");
 		this.marshmallow = root.getChild("marshmallow");
+		this.bowtie = this.body.getChild("bowtie");
+		this.marshmallowBowtie = this.marshmallow.getChild("mm_bowtie");
 	}
 
 	@Override
@@ -32,6 +36,8 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 		float melt = Math.clamp(state.marshmallow, 0, 1);
 		this.globik.visible = melt < 1;
 		this.marshmallow.visible = melt > 0;
+		this.bowtie.visible = state.bowtie;
+		this.marshmallowBowtie.visible = state.bowtie;
 		this.animateGlobik(state, 1 - melt);
 		this.animateMarshmallow(state, melt);
 	}

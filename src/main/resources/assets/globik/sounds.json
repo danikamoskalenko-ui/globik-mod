@@ -77,5 +77,14 @@
 				"attenuation_distance": 32
 			}
 		]
+	},
+	"whoosh": {
+		"subtitle": "subtitles.globik.whoosh",
+		"sounds": [
+			{
+				"name": "globik:whoosh",
+				"attenuation_distance": 32
+			}
+		]
 	}
 }

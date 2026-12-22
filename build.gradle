@@ -2,8 +2,32 @@ plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
+// ./gradlew build            makes GLOBIK
+// ./gradlew build -Psecret   makes Secret Surprise: the same mob, without saying who he is
+def secret = project.hasProperty("secret")
+def edition = secret ? [
+	mod_id: "secret_surprise", other_id: "globik", mod_name: "Secret Surprise", icon: "secret_icon.png",
+	mod_description: "Adds a secret mob to your world. It is very strong, it breaks blocks and it can destroy builds, so keep a backup. It can turn up by itself in snowy biomes, and the mod's creator, DanielHorseGamer, can summon it in any world that has this mod. Hosts can switch that off with /gamerule globik:creator_summon false, and protect builds with /gamerule mob_griefing false. What is it? That's the surprise."
+] : [
+	mod_id: "globik", other_id: "secret_surprise", mod_name: "GLOBIK", icon: "icon.png",
+	mod_description: "A giant, stomping, bow-tied boss who appears in snowy biomes when you least expect him. 10 phases, mini-GLOBIKs, earthquakes, a bow tie boomerang, a marshmallow form and very little respect for your house."
+]
+
+base {
+	archivesName = secret ? "secret-surprise" : "globik"
+}
+
 loom {
 	splitEnvironmentSourceSets()
+
+	runs {
+		configureEach {
+			// The play-tests check the creator's summon key, so they play as the creator (offline).
+			if (it.name == "clientGameTest") {
+				programArgs "--username", "DanielHorseGamer", "--uuid", "270db466c599428a923ee138b608a77a"
+			}
+		}
+	}
 
 	mods {
 		"globik" {
@@ -33,10 +57,11 @@ dependencies {
 
 processResources {
 	def version = project.version
-	inputs.property "version", version
+	def values = edition + [version: version]
+	inputs.properties values
 
 	filesMatching("fabric.mod.json") {
-		expand "version": version
+		expand values
 	}
 }
 

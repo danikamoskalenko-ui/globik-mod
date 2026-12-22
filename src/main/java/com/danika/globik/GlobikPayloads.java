@@ -21,6 +21,18 @@ public final class GlobikPayloads {
 		}
 	}
 
+	/** The creator pressed the summon key. The server decides whether anything happens. */
+	public record Summon() implements CustomPacketPayload {
+		public static final Summon INSTANCE = new Summon();
+		public static final Type<Summon> TYPE = new Type<>(GlobikMod.id("summon"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, Summon> CODEC = StreamCodec.unit(INSTANCE);
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	/** Shove the player, used for GLOBIK's breath and slams. */
 	public record Push(float x, float y, float z) implements CustomPacketPayload {
 		public static final Type<Push> TYPE = new Type<>(GlobikMod.id("push"));

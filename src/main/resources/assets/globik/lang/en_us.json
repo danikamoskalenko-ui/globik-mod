@@ -8,5 +8,18 @@
 	"subtitles.globik.ambient": "GLOBIK groans",
 	"subtitles.globik.hurt": "GLOBIK hurts",
 	"subtitles.globik.death": "GLOBIK dies",
-	"subtitles.globik.squish": "Marshmallow squishes"
+	"subtitles.globik.squish": "Marshmallow squishes",
+	"entity.globik.mini_globik": "Mini GLOBIK",
+	"entity.globik.bowtie": "GLOBIK's Bow Tie",
+	"subtitles.globik.whoosh": "Bow tie whooshes",
+	"key.globik.summon": "Summon GLOBIK (creator only)",
+	"gamerule.globik.creator_summon": "Let DanielHorseGamer summon GLOBIK",
+	"gamerule.globik.creator_summon.description": "The mod's creator can press a key to summon GLOBIK in this world, even if someone else is hosting.",
+	"globik.summon.done": "Here he comes...",
+	"globik.summon.off": "The host has turned summoning off",
+	"globik.summon.peaceful": "He can't come in Peaceful",
+	"globik.summon.wait": "Wait a few seconds",
+	"globik.summon.enough": "There are already 3 of him here",
+	"globik.summon.no_room": "No room for him here",
+	"globik.secret.host": "Secret Surprise: a very strong secret mob can turn up in this world and break blocks, and DanielHorseGamer can summon it. To protect builds: /gamerule mob_griefing false. To stop the summoning: /gamerule globik:creator_summon false"
 }

@@ -53,6 +53,11 @@ public final class GlobikSpawner {
 			return null;
 		}
 
+		return spawnAround(level, player, false);
+	}
+
+	/** Picks a spot he fits in near the player, preferably behind them. */
+	static GlobikEntity spawnAround(ServerLevel level, ServerPlayer player, boolean anyBiome) {
 		RandomSource random = level.getRandom();
 		BlockPos at = player.blockPosition();
 		boolean underground = at.getY() < level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ()) - 6;
@@ -69,32 +74,35 @@ public final class GlobikSpawner {
 			}
 
 			BlockPos spot = underground
-					? findFloor(level, new BlockPos(x, at.getY() + 8, z), 16)
+					? findFloor(level, new BlockPos(x, at.getY() + 8, z), 16, anyBiome)
 					: new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
 
-			if (spot == null || !fits(level, spot)) {
+			if (spot == null || !fits(level, spot, anyBiome)) {
 				continue;
 			}
 
-			GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.EVENT);
-
-			if (globik == null) {
-				return null;
-			}
-
-			globik.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, random.nextFloat() * 360, 0);
-			level.addFreshEntity(globik);
-			return globik;
+			return spawnAt(level, spot);
 		}
 
 		return null;
 	}
 
-	private static BlockPos findFloor(ServerLevel level, BlockPos from, int down) {
+	static GlobikEntity spawnAt(ServerLevel level, BlockPos spot) {
+		GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.EVENT);
+
+		if (globik != null) {
+			globik.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, level.getRandom().nextFloat() * 360, 0);
+			level.addFreshEntity(globik);
+		}
+
+		return globik;
+	}
+
+	private static BlockPos findFloor(ServerLevel level, BlockPos from, int down, boolean anyBiome) {
 		for (int i = 0; i < down; i++) {
 			BlockPos pos = from.below(i);
 
-			if (fits(level, pos)) {
+			if (fits(level, pos, anyBiome)) {
 				return pos;
 			}
 		}
@@ -102,8 +110,8 @@ public final class GlobikSpawner {
 		return null;
 	}
 
-	private static boolean fits(ServerLevel level, BlockPos feet) {
-		if (!level.getBiome(feet).is(SPAWN_BIOMES) || !level.isPositionEntityTicking(feet)
+	static boolean fits(ServerLevel level, BlockPos feet, boolean anyBiome) {
+		if (!anyBiome && !level.getBiome(feet).is(SPAWN_BIOMES) || !level.isPositionEntityTicking(feet)
 				|| !level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)) {
 			return false;
 		}

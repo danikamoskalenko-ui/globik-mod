@@ -1,7 +1,10 @@
 package com.danika.globik;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -24,6 +27,7 @@ import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -47,14 +51,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * GLOBIK. He moves up a phase for every tenth of his health he loses, growing from 3.5 blocks to 8.
+ * GLOBIK. He moves up a phase for every tenth of his health he loses, growing from 3.5 blocks to 8. Every phase makes him
+ * bigger, faster and stronger, and most add something new:
  *
  * <pre>
  *  1  chases, stomps, blows you away     6  smashes wood and stone
- *  2  faster                             7  slams leave craters
- *  3  smashes leaves, glass, snow, dirt  8  smashes deepslate, iron and most other blocks
+ *  2  spits out mini-GLOBIKs             7  marshmallow meteor, slams leave craters
+ *  3  earthquake rings, breaks blocks    8  smashes deepslate, iron and most other blocks
  *  4  giant marshmallow form             9  turns into a marshmallow far more often
- *  5  longer, stronger breath           10  8 blocks tall, walks through anything until everyone is dead
+ *  5  bow tie boomerang, longer breath  10  8 blocks tall, walks through anything until everyone is dead
  * </pre>
  */
 public class GlobikEntity extends Monster {
@@ -62,14 +67,17 @@ public class GlobikEntity extends Monster {
 	public static final float BASE_WIDTH = 1.95f;
 	public static final float BASE_HEIGHT = 3.5f;
 	public static final float MAX_HEIGHT = 8.0f;
-	private static final double HEALTH = 400;
+	private static final double HEALTH = 1000;
+	private static final double OLD_HEALTH = 400; // before version 1.1
 
 	private static final int INHALE_TICKS = 16;
 	private static final int MARSHMALLOW_TICKS = 180;
 	private static final int BLOCKS_PER_SMASH = 220;
+	private static final int MOST_MINIS = 10;
 
 	private static final EntityDataAccessor<Integer> PHASE = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.INT);
 	private static final EntityDataAccessor<Boolean> BLOWING = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.BOOLEAN);
+	private static final EntityDataAccessor<Boolean> BOWTIE_GONE = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> MARSHMALLOW = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.BOOLEAN);
 
 	private final ServerBossEvent bossBar = new ServerBossEvent(UUID.randomUUID(), barName(1), BossEvent.BossBarColor.WHITE, BossEvent.BossBarOverlay.NOTCHED_10);
@@ -83,6 +91,14 @@ public class GlobikEntity extends Monster {
 	private int marshmallowTicks;
 	private int marshmallowCooldown = 100;
 	private int hopDelay;
+	private int hops;
+	private boolean meteor;
+	private boolean spitting;
+	private int quakeCooldown = 120;
+	private int quakeWindup;
+	private int bowtieCooldown = 100;
+	private int shieldTicks;
+	private final List<Quake> quakes = new ArrayList<>();
 	private boolean hopping;
 	private int alone;
 	private boolean walking;
@@ -106,7 +122,8 @@ public class GlobikEntity extends Monster {
 	public static AttributeSupplier.Builder createGlobikAttributes() {
 		return Monster.createMonsterAttributes()
 				.add(Attributes.MAX_HEALTH, HEALTH)
-				.add(Attributes.ARMOR, 4)
+				.add(Attributes.ARMOR, 12)
+				.add(Attributes.ARMOR_TOUGHNESS, 6)
 				.add(Attributes.MOVEMENT_SPEED, speedIn(1))
 				.add(Attributes.ATTACK_DAMAGE, damageIn(1))
 				.add(Attributes.FOLLOW_RANGE, 48)
@@ -119,11 +136,11 @@ public class GlobikEntity extends Monster {
 	}
 
 	private static double speedIn(int phase) {
-		return 0.27 + 0.012 * (phase - 1);
+		return 0.28 + 0.013 * (phase - 1);
 	}
 
 	private static double damageIn(int phase) {
-		return 7 + 1.2 * (phase - 1);
+		return 14 + 2.2 * (phase - 1);
 	}
 
 	/** 3.5 blocks tall in phase 1, exactly 8 in phase 10. */
@@ -153,6 +170,7 @@ public class GlobikEntity extends Monster {
 		builder.define(PHASE, 1);
 		builder.define(BLOWING, false);
 		builder.define(MARSHMALLOW, false);
+		builder.define(BOWTIE_GONE, false);
 	}
 
 	public int getPhase() {
@@ -161,6 +179,10 @@ public class GlobikEntity extends Monster {
 
 	public boolean isBlowing() {
 		return this.entityData.get(BLOWING);
+	}
+
+	public boolean hasBowtie() {
+		return !this.entityData.get(BOWTIE_GONE);
 	}
 
 	public boolean isMarshmallow() {
@@ -186,6 +208,8 @@ public class GlobikEntity extends Monster {
 
 		if (earned > this.getPhase()) {
 			this.applyPhase(earned);
+			this.shieldTicks = 30; // Can't be hurt while he's changing.
+			this.quakes.add(new Quake(this.position(), 7, 4));
 			this.playGlobikSound(level, GlobikMod.ROAR, 1.15f - 0.05f * earned);
 			this.shakeScreens(level, 40, 0.9f);
 			level.sendParticles(ParticleTypes.POOF, this.getX(), this.getY(0.5), this.getZ(), 60, this.getBbWidth() * 0.5, this.getBbHeight() * 0.3, this.getBbWidth() * 0.5, 0.05);
@@ -212,13 +236,19 @@ public class GlobikEntity extends Monster {
 		this.updateBossBar(level);
 		this.updateTarget(level);
 		this.stompIfStepped(level);
+		this.tickQuakes(level);
+
+		if (this.shieldTicks > 0) {
+			this.shieldTicks--;
+		}
 
 		if (this.isMarshmallow()) {
 			this.tickMarshmallow(level);
 		} else {
 			this.tickBlow(level);
+			this.tickSpecials(level);
 
-			if (!this.isBlowing() && this.getPhase() >= 4 && this.getTarget() != null && --this.marshmallowCooldown <= 0) {
+			if (!this.isBlowing() && this.quakeWindup == 0 && this.getPhase() >= 4 && this.getTarget() != null && --this.marshmallowCooldown <= 0) {
 				this.setMarshmallow(level, true);
 			}
 		}
@@ -256,6 +286,12 @@ public class GlobikEntity extends Monster {
 		if (this.stuckChecks > 0 && this.onGround()) {
 			this.getJumpControl().jump();
 		}
+	}
+
+	/** Anything he may hurt: not himself, his minis or his bow tie, and nobody in creative or spectator mode. */
+	static boolean isFairGame(Entity entity) {
+		return entity instanceof LivingEntity living && isPrey(living)
+				&& !(entity instanceof GlobikEntity) && !(entity instanceof MiniGlobikEntity) && !(entity instanceof BowtieEntity);
 	}
 
 	private static boolean isPrey(LivingEntity entity) {
@@ -367,7 +403,19 @@ public class GlobikEntity extends Monster {
 	void setBlowing(boolean blowing) {
 		this.entityData.set(BLOWING, blowing);
 		this.blowTicks = 0;
+		this.spitting = false;
 		this.blowCooldown = 150 - 9 * this.getPhase();
+	}
+
+	void startSpitting() {
+		this.setBlowing(true);
+		this.spitting = true;
+	}
+
+	void startQuake() {
+		this.quakeWindup = 1;
+		this.setDeltaMovement(this.getDeltaMovement().x, 0.55, this.getDeltaMovement().z);
+		this.needsSync = true;
 	}
 
 	private double blowRange() {
@@ -381,13 +429,17 @@ public class GlobikEntity extends Monster {
 			if (--this.blowCooldown <= 0 && target != null && this.onGround()
 					&& this.distanceTo(target) > this.getBbWidth() * 0.5 + 1 && this.distanceTo(target) < this.blowRange() * 0.7 // close enough that it really throws you
 					&& this.hasLineOfSight(target)) {
-				this.setBlowing(true);
+				if (this.getPhase() >= 2 && this.random.nextFloat() < 0.45f && this.minisNearby(level) + 2 <= MOST_MINIS) {
+					this.startSpitting();
+				} else {
+					this.setBlowing(true);
+				}
 			}
 
 			return;
 		}
 
-		int length = this.getPhase() >= 5 ? 64 : 44;
+		int length = this.spitting ? 6 * Math.min(2 + this.getPhase() / 2, 6) : this.getPhase() >= 5 ? 64 : 44;
 		this.blowTicks++;
 
 		if (target != null) {
@@ -395,12 +447,16 @@ public class GlobikEntity extends Monster {
 			this.yBodyRot = this.getYRot();
 		}
 
-		if (this.blowTicks == INHALE_TICKS - 4) {
+		if (this.blowTicks == INHALE_TICKS - 4 && !this.spitting) {
 			this.playGlobikSound(level, GlobikMod.BLOW, 1.1f - 0.03f * this.getPhase());
 		}
 
 		if (this.blowTicks > INHALE_TICKS) {
-			this.blow(level, target);
+			if (!this.spitting) {
+				this.blow(level, target);
+			} else if ((this.blowTicks - INHALE_TICKS) % 6 == 1) {
+				this.spitMini(level, target);
+			}
 		}
 
 		if (this.blowTicks >= INHALE_TICKS + length || target == null && this.blowTicks > INHALE_TICKS) {
@@ -420,9 +476,9 @@ public class GlobikEntity extends Monster {
 			level.sendParticles(i == 0 && this.blowTicks % 3 == 0 ? ParticleTypes.CLOUD : ParticleTypes.SNOWFLAKE, mouthPos.x, mouthPos.y, mouthPos.z, 0, way.x, way.y, way.z, 0.9);
 		}
 
-		double power = 0.075 + 0.012 * this.getPhase();
+		double power = 0.09 + 0.014 * this.getPhase();
 
-		for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(range), v -> v != this && v.isAlive() && !v.isSpectator())) {
+		for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(range), v -> isFairGame(v) && !v.isSpectator())) {
 			Vec3 to = victim.getBoundingBox().getCenter().subtract(mouthPos);
 			double distance = to.length();
 
@@ -434,18 +490,155 @@ public class GlobikEntity extends Monster {
 			this.shove(victim, aim.x * strength, 0.02 + Math.max(0, aim.y) * strength, aim.z * strength);
 
 			if (this.blowTicks % 12 == 0 && isPrey(victim)) {
-				victim.hurtServer(level, this.damageSources().freeze(), 1 + this.getPhase() * 0.3f);
+				victim.hurtServer(level, this.damageSources().freeze(), 2 + this.getPhase() * 0.5f);
 			}
 		}
 	}
 
-	private void shove(Entity victim, double x, double y, double z) {
+	static void shove(Entity victim, double x, double y, double z) {
 		if (victim instanceof ServerPlayer player) {
 			if (!player.getAbilities().flying && ServerPlayNetworking.canSend(player, GlobikPayloads.Push.TYPE)) {
 				ServerPlayNetworking.send(player, new GlobikPayloads.Push((float) x, (float) y, (float) z));
 			}
-		} else if (!(victim instanceof GlobikEntity)) {
+		} else if (isFairGame(victim)) {
 			victim.push(x, y, z);
+		}
+	}
+
+	private int minisNearby(ServerLevel level) {
+		return level.getEntitiesOfClass(MiniGlobikEntity.class, this.getBoundingBox().inflate(48)).size();
+	}
+
+	/** Fires a mini-GLOBIK out of his mouth at the target. */
+	private void spitMini(ServerLevel level, LivingEntity target) {
+		MiniGlobikEntity mini = GlobikMod.MINI_GLOBIK.create(level, EntitySpawnReason.REINFORCEMENT);
+
+		if (mini == null || this.minisNearby(level) >= MOST_MINIS) {
+			return;
+		}
+
+		float scale = this.getScale();
+		Vec3 forward = Vec3.directionFromRotation(0, this.getYRot());
+		Vec3 mouthPos = this.position().add(0, 2.3 * scale, 0).add(forward.scale(0.9 * scale));
+		Vec3 to = target == null ? forward.scale(6) : target.position().subtract(mouthPos);
+		double distance = Math.min(to.horizontalDistance(), 16);
+		Vec3 aim = to.multiply(1, 0, 1).normalize().yRot((this.random.nextFloat() - 0.5f) * 0.6f).scale(0.12 + distance * 0.06);
+		mini.snapTo(mouthPos.x, mouthPos.y, mouthPos.z, this.getYRot(), 0);
+		mini.setDeltaMovement(aim.x, 0.3, aim.z);
+		mini.setTarget(target);
+		level.addFreshEntity(mini);
+		level.sendParticles(ParticleTypes.CLOUD, mouthPos.x, mouthPos.y, mouthPos.z, 6, 0.2, 0.2, 0.2, 0.05);
+		this.playGlobikSound(level, GlobikMod.SQUISH, 1.4f);
+	}
+
+	// ---------------------------------------------------------------- earthquakes and the bow tie
+
+	private void tickSpecials(ServerLevel level) {
+		LivingEntity target = this.getTarget();
+
+		if (this.quakeWindup > 0) {
+			// He hops up, and the ring starts when he lands.
+			if (++this.quakeWindup > 4 && this.onGround() || this.quakeWindup > 40) {
+				this.quakeWindup = 0;
+				this.stomp(level, 0.8f + 0.05f * this.getPhase());
+				this.quakes.add(new Quake(this.position(), 9 + this.getPhase(), 7 + this.getPhase()));
+			}
+
+			return;
+		}
+
+		if (this.quakeCooldown > 0) {
+			this.quakeCooldown--;
+		}
+
+		if (this.bowtieCooldown > 0) {
+			this.bowtieCooldown--;
+		}
+
+		if (target == null || this.isBlowing() || !this.onGround()) {
+			return;
+		}
+
+		double distance = this.distanceTo(target);
+
+		if (this.getPhase() >= 3 && this.quakeCooldown == 0 && distance < 9 + this.getPhase()) {
+			this.quakeCooldown = 200 - 10 * this.getPhase();
+			this.startQuake();
+		} else if (this.getPhase() >= 5 && this.bowtieCooldown == 0 && this.hasBowtie() && distance > 5 && distance < 28) {
+			this.throwBowtie(level, target);
+		}
+	}
+
+	void throwBowtie(ServerLevel level, LivingEntity target) {
+		BowtieEntity bowtie = GlobikMod.BOWTIE.create(level, EntitySpawnReason.MOB_SUMMONED);
+
+		if (bowtie == null) {
+			return;
+		}
+
+		Vec3 from = this.position().add(0, this.getBbHeight() * 0.55, 0);
+		bowtie.snapTo(from.x, from.y, from.z, 0, 0);
+		bowtie.launch(this, target.getBoundingBox().getCenter().subtract(from).normalize(), 9 + 1.2f * this.getPhase());
+		level.addFreshEntity(bowtie);
+		this.entityData.set(BOWTIE_GONE, true);
+		this.bowtieCooldown = 220 - 10 * this.getPhase();
+		this.playGlobikSound(level, GlobikMod.WHOOSH, 0.7f);
+	}
+
+	void catchBowtie() {
+		this.entityData.set(BOWTIE_GONE, false);
+	}
+
+	/** A ring of cracking ground that rolls outwards. Jump over it, or be thrown into the air. */
+	private static final class Quake {
+		private final Vec3 centre;
+		private final double reach;
+		private final float damage;
+		private final Set<UUID> hit = new HashSet<>();
+		private double radius = 1;
+
+		private Quake(Vec3 centre, double reach, float damage) {
+			this.centre = centre;
+			this.reach = reach;
+			this.damage = damage;
+		}
+	}
+
+	private void tickQuakes(ServerLevel level) {
+		this.quakes.removeIf(quake -> quake.radius > quake.reach);
+
+		for (Quake quake : this.quakes) {
+			quake.radius += 0.6;
+			int points = Math.min((int) (quake.radius * 5), 60);
+
+			for (int i = 0; i < points; i++) {
+				double angle = Math.PI * 2 * i / points;
+				double x = quake.centre.x + Math.cos(angle) * quake.radius;
+				double z = quake.centre.z + Math.sin(angle) * quake.radius;
+				BlockPos.MutableBlockPos pos = BlockPos.containing(x, quake.centre.y + 1, z).mutable();
+
+				for (int down = 0; down < 4 && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty(); down++) {
+					pos.move(0, -1, 0);
+				}
+
+				BlockState ground = level.getBlockState(pos);
+
+				if (!ground.isAir()) {
+					level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground), x, pos.getY() + 1.1, z, 2, 0.1, 0.2, 0.1, 0.15);
+				}
+			}
+
+			AABB area = new AABB(quake.centre, quake.centre).inflate(quake.radius + 1, 2.5, quake.radius + 1);
+
+			for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, area, GlobikEntity::isFairGame)) {
+				Vec3 away = victim.position().subtract(quake.centre);
+
+				if (victim.onGround() && Math.abs(away.horizontalDistance() - quake.radius) < 0.8 && quake.hit.add(victim.getUUID())) {
+					victim.hurtServer(level, this.damageSources().mobAttack(this), quake.damage);
+					Vec3 push = away.multiply(1, 0, 1).normalize().scale(0.35);
+					shove(victim, push.x, 0.75, push.z);
+				}
+			}
 		}
 	}
 
@@ -459,6 +652,9 @@ public class GlobikEntity extends Monster {
 		this.entityData.set(MARSHMALLOW, marshmallow);
 		this.marshmallowTicks = 0;
 		this.hopping = false;
+		this.meteor = false;
+		this.hops = 0;
+		this.quakeWindup = 0;
 		this.hopDelay = 20;
 		this.marshmallowCooldown = this.getPhase() >= 9 ? 160 : 420;
 		this.navigation.stop();
@@ -471,10 +667,20 @@ public class GlobikEntity extends Monster {
 		this.marshmallowTicks++;
 
 		if (this.hopping) {
+			LivingEntity below = this.getTarget();
+
 			if (this.onGround()) {
 				this.hopping = false;
-				this.hopDelay = 9;
-				this.slam(level);
+				this.hopDelay = this.meteor ? 22 : 9;
+				this.slam(level, this.meteor ? 1.7f : 1);
+				this.meteor = false;
+			} else if (this.meteor && below != null) {
+				// Steers towards you on the way down, so keep running.
+				Vec3 to = below.position().subtract(this.position()).multiply(1, 0, 1);
+				Vec3 now = this.getDeltaMovement();
+				Vec3 steer = to.scale(0.05);
+				this.setDeltaMovement(now.x * 0.85 + Math.clamp(steer.x, -0.35, 0.35), now.y, now.z * 0.85 + Math.clamp(steer.z, -0.35, 0.35));
+				this.needsSync = true;
 			}
 
 			return;
@@ -493,7 +699,9 @@ public class GlobikEntity extends Monster {
 			Vec3 to = target.position().subtract(this.position()).multiply(1, 0, 1);
 			double reach = Math.min(to.length() * 0.075, 0.55 + 0.03 * this.getPhase());
 			Vec3 jump = to.lengthSqr() < 0.01 ? Vec3.ZERO : to.normalize().scale(reach);
-			this.setDeltaMovement(jump.x, 0.72 + 0.02 * this.getPhase(), jump.z);
+			// From phase 7 every third hop goes sky-high.
+			this.meteor = ++this.hops % 3 == 0 && this.getPhase() >= 7 && level.canSeeSky(this.blockPosition());
+			this.setDeltaMovement(jump.x, this.meteor ? 1.75 : 0.72 + 0.02 * this.getPhase(), jump.z);
 			this.needsSync = true;
 			this.hopping = true;
 			this.setOnGround(false);
@@ -501,26 +709,26 @@ public class GlobikEntity extends Monster {
 		}
 	}
 
-	private void slam(ServerLevel level) {
+	private void slam(ServerLevel level, float power) {
 		float scale = this.getScale();
-		double radius = 2.5 + 1.6 * scale;
+		double radius = (2.5 + 1.6 * scale) * power;
 		this.stomp(level, 0.7f + 0.06f * this.getPhase());
 		this.playGlobikSound(level, GlobikMod.SQUISH, 0.7f);
 		level.sendParticles(ParticleTypes.CLOUD, this.getX(), this.getY() + 0.2, this.getZ(), 40, radius * 0.5, 0.1, radius * 0.5, 0.12);
 
-		for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(radius, 1, radius), v -> v != this && isPrey(v))) {
+		for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, this.getBoundingBox().inflate(radius, 1, radius), GlobikEntity::isFairGame)) {
 			double closeness = 1 - victim.distanceTo(this) / (radius + this.getBbWidth());
 
 			if (closeness > 0) {
-				victim.hurtServer(level, this.damageSources().mobAttack(this), (float) (damageIn(this.getPhase()) * (0.5 + 0.7 * closeness)));
+				victim.hurtServer(level, this.damageSources().mobAttack(this), (float) (damageIn(this.getPhase()) * power * (0.5 + 0.6 * closeness)));
 				Vec3 away = victim.position().subtract(this.position()).multiply(1, 0, 1).normalize().scale(0.5 + 0.5 * closeness);
 				this.shove(victim, away.x, 0.45, away.z);
 			}
 		}
 
 		if (this.getPhase() >= 7) {
-			AABB crater = this.getBoundingBox().inflate(0.8, 0, 0.8);
-			this.smash(level, new AABB(crater.minX, this.getY() - 1, crater.minZ, crater.maxX, this.getY() + 1, crater.maxZ), smashStrength(this.getPhase()));
+			AABB crater = this.getBoundingBox().inflate(0.8 * power, 0, 0.8 * power);
+			this.smash(level, new AABB(crater.minX, this.getY() - (power > 1 ? 2 : 1), crater.minZ, crater.maxX, this.getY() + 1, crater.maxZ), smashStrength(this.getPhase()));
 		}
 	}
 
@@ -585,7 +793,7 @@ public class GlobikEntity extends Monster {
 	@Override
 	public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
 		if (!source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-			if (source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.CRAMMING) || source.is(DamageTypes.FREEZE)) {
+			if (this.shieldTicks > 0 || source.is(DamageTypes.IN_WALL) || source.is(DamageTypes.CRAMMING) || source.is(DamageTypes.FREEZE)) {
 				return false;
 			}
 
@@ -598,6 +806,23 @@ public class GlobikEntity extends Monster {
 		}
 
 		return super.hurtServer(level, source, amount);
+	}
+
+	/** Every kill feeds him. It doesn't take him back a phase. */
+	@Override
+	public boolean killedEntity(ServerLevel level, LivingEntity victim, DamageSource source) {
+		this.heal(this.getMaxHealth() * 0.03f);
+		return super.killedEntity(level, victim, source);
+	}
+
+	/** His minis can't live without him. */
+	@Override
+	public void die(DamageSource source) {
+		super.die(source);
+
+		if (this.level() instanceof ServerLevel level && level.getEntitiesOfClass(GlobikEntity.class, this.getBoundingBox().inflate(64), other -> other != this && other.isAlive()).isEmpty()) {
+			level.getEntitiesOfClass(MiniGlobikEntity.class, this.getBoundingBox().inflate(64)).forEach(mini -> mini.pop(level));
+		}
 	}
 
 	@Override
@@ -632,12 +857,18 @@ public class GlobikEntity extends Monster {
 	protected void addAdditionalSaveData(ValueOutput output) {
 		super.addAdditionalSaveData(output);
 		output.putInt("globik_phase", this.getPhase());
+		output.putInt("globik_version", 2);
 	}
 
 	@Override
 	protected void readAdditionalSaveData(ValueInput input) {
 		super.readAdditionalSaveData(input);
 		this.applyPhase(Math.clamp(input.getInt("globik_phase").orElse(1), 1, LAST_PHASE));
+
+		// Older GLOBIKs had less health. Keep them just as hurt as they were.
+		if (input.getInt("globik_version").orElse(input.getInt("globik_phase").isPresent() ? 1 : 2) < 2) {
+			this.setHealth((float) (this.getHealth() * HEALTH / OLD_HEALTH));
+		}
 	}
 
 	// ---------------------------------------------------------------- sounds
@@ -752,7 +983,7 @@ public class GlobikEntity extends Monster {
 				return;
 			}
 
-			if (self.isBlowing()) {
+			if (self.isBlowing() || self.quakeWindup > 0) {
 				self.navigation.stop();
 				return;
 			}
@@ -792,12 +1023,18 @@ public class GlobikEntity extends Monster {
 		public boolean canUse() {
 			GlobikEntity self = GlobikEntity.this;
 
-			if (self.getTarget() != null || !self.onGround() || self.random.nextInt(reducedTickDelay(50)) != 0) {
+			if (self.getTarget() != null || !self.onGround() || self.random.nextInt(reducedTickDelay(25)) != 0) {
 				return false;
 			}
 
 			for (int attempt = 0; attempt < 8; attempt++) {
 				this.direction = Vec3.directionFromRotation(0, self.random.nextFloat() * 360);
+				Player nosy = self.level().getNearestPlayer(self, 40);
+
+				// He often wanders over to have a look at you, even in creative mode.
+				if (attempt < 2 && nosy != null && !nosy.isSpectator() && self.distanceTo(nosy) > 6 && self.random.nextInt(3) > 0) {
+					this.direction = nosy.position().subtract(self.position()).multiply(1, 0, 1).normalize();
+				}
 
 				if (self.canWalkTowards(this.direction)) {
 					return true;

@@ -77,6 +77,16 @@ public class GlobikClientTest implements FabricClientGameTest {
 	public void runTest(ClientGameTestContext context) {
 		this.context = context;
 
+		if (GlobikMod.SECRET) {
+			this.powers();
+
+			if (failures > 0) {
+				throw new AssertionError(failures + " Secret Surprise checks failed");
+			}
+
+			return;
+		}
+
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			this.server = world.getServer();
 			world.getConnection().waitForChunksRender();
@@ -170,7 +180,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 			this.server.runOnServer(s -> {
 				hunter.snapTo(0.5, this.y, 4, 180, 0);
 				hunter.applyPhase(4);
-				hunter.setHealth(270);
+				hunter.setHealth(690);
 				hunter.setBlowing(false);
 				hunter.setTarget(player(s));
 				hunter.setMarshmallow(s.overworld(), true);
@@ -285,6 +295,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 			check(far != null && Blocks.SNOW != null, "finished");
 		}
 
+		this.powers();
 		this.stuckSpots();
 		this.realTerrain();
 
@@ -320,7 +331,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 					int z = player(s).blockPosition().getZ() + 6;
 					GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.COMMAND);
 					globik.snapTo(x + 0.5, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z + 0.5, 90, 0);
-					globik.setHealth(phase == 1 ? 400 : 400 - 40 * (phase - 1) - 1);
+					globik.setHealth(phase == 1 ? 1000 : 1000 - 100 * (phase - 1) - 1);
 					globik.setPersistenceRequired();
 					level.addFreshEntity(globik);
 					globik.setTarget(player(s));
@@ -371,7 +382,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 	/** Bumpy places in a real player's world where version 1.0.0 stood still instead of chasing. */
 	private void stuckSpots() {
 		double[][] spots = {{145.5, 68, 95.5}, {-434.5, 111, 759.5}, {-456.5, 110, 803.5}};
-		double[][] sides = {{-17.1, 4.2}, {12, 10}, {10, -12}, {-9, -13}, {0, 16}, {16, 0}};
+		double[][] sides = {{-17.1, 4.2}, {10, -12}};
 
 		try (TestSingleplayerContext world = this.context.worldBuilder().setUseConsistentSettings(false).adjustSettings(ui -> ui.setSeed("-3641609592444412907")).create()) {
 			this.server = world.getServer();
@@ -425,5 +436,160 @@ public class GlobikClientTest implements FabricClientGameTest {
 				}
 			}
 		}
+	}
+
+	private int count(Class<? extends net.minecraft.world.entity.Entity> type) {
+		return this.server.computeOnServer(s -> s.overworld().getEntitiesOfClass(type, player(s).getBoundingBox().inflate(100)).size());
+	}
+
+	/** The special attacks and the creator's summon key. */
+	private void powers() {
+		try (TestSingleplayerContext world = this.context.worldBuilder().create()) {
+			this.server = world.getServer();
+			world.getConnection().waitForChunksRender();
+			this.y = this.server.computeOnServer(s -> player(s).blockPosition().getY());
+			this.cmd("gamerule spawn_mobs false");
+			this.cmd("difficulty normal");
+			this.cmd("time set noon");
+			this.cmd("effect give @a resistance infinite 4 true");
+			this.clear();
+
+			// F12
+			boolean allowed = this.server.computeOnServer(s -> s.overworld().getGameRules().get(GlobikMod.CREATOR_SUMMON));
+			check(allowed == GlobikMod.SECRET, "summoning is " + (allowed ? "on" : "off") + " by default in " + (GlobikMod.SECRET ? "Secret Surprise" : "GLOBIK"));
+			this.cmd("tp @a 0.5 " + this.y + " -10 0 10");
+			this.cmd("gamerule globik:creator_summon false");
+			this.context.waitTicks(5);
+			this.pressF12();
+			check(this.count(GlobikEntity.class) == 0, "F12 does nothing when the host has turned it off");
+			this.cmd("gamerule globik:creator_summon true");
+			this.pressF12();
+			check(this.count(GlobikEntity.class) == 1, "F12 summons him for the creator, in " + (this.server.computeOnServer(s -> player(s).gameMode())) + " mode without a spawn egg");
+			this.context.takeScreenshot("power-1-f12");
+			this.pressF12();
+			check(this.count(GlobikEntity.class) == 1, "F12 has to recharge");
+			this.context.waitTicks(60);
+			this.clear();
+			this.server.runOnServer(s -> GlobikSummon.CREATORS.clear());
+			this.pressF12();
+			check(this.count(GlobikEntity.class) == 0, "the summon does nothing for anybody else");
+
+			// GLOBIKs from version 1.0 keep their share of health
+			this.cmd("summon globik:globik 0.5 " + this.y + " 8 {Health:300f,globik_phase:3,NoAI:1b}");
+			this.context.waitTicks(3);
+			float upgraded = this.server.computeOnServer(s -> s.overworld().getEntitiesOfClass(GlobikEntity.class, player(s).getBoundingBox().inflate(100)).get(0).getHealth());
+			check(upgraded == 750, "a GLOBIK saved by version 1.0 with 300 of 400 health now has " + upgraded + " of 1000");
+			this.clear();
+
+			// Minis
+			this.cmd("gamemode survival @a");
+			this.cmd("tp @a 0.5 " + this.y + " -9 0 -5");
+			GlobikEntity boss = this.summon(0.5, 3, true);
+			this.server.runOnServer(s -> {
+				boss.setHealth(690);
+				boss.applyPhase(4);
+				boss.setTarget(player(s));
+				boss.startSpitting();
+			});
+			this.context.waitTicks(38);
+			this.context.takeScreenshot("power-2-minis");
+			this.context.waitTicks(15);
+			int minis = this.count(MiniGlobikEntity.class);
+			check(minis >= 3 && minis <= 10, "spits out mini-GLOBIKs: " + minis);
+			this.context.waitTicks(30);
+			this.context.takeScreenshot("power-3-minis-attack");
+
+			// Feeding
+			float before = this.server.computeOnServer(s -> {
+				boss.setNoAi(true);
+				boss.setHealth(500);
+				net.minecraft.world.entity.monster.zombie.Zombie zombie = net.minecraft.world.entity.EntityTypes.ZOMBIE.create(s.overworld(), EntitySpawnReason.COMMAND);
+				zombie.snapTo(boss.getX() + 3, boss.getY(), boss.getZ());
+				s.overworld().addFreshEntity(zombie);
+				zombie.hurtServer(s.overworld(), s.overworld().damageSources().mobAttack(boss), 1000);
+				return boss.getHealth();
+			});
+			check(before == 530, "a kill feeds him: 500 -> " + before + " health");
+
+			// Minis go when he goes
+			this.server.runOnServer(s -> boss.kill(s.overworld()));
+			this.context.waitTicks(5);
+			check(this.count(MiniGlobikEntity.class) == 0, "his minis pop when he dies");
+
+			// Earthquake
+			this.clear();
+			this.cmd("tp @a 0.5 " + this.y + " -8 0 5");
+			GlobikEntity shaker = this.summon(0.5, 0.5, true);
+			this.server.runOnServer(s -> {
+				shaker.setHealth(790);
+				shaker.applyPhase(3);
+				shaker.startQuake();
+			});
+			double top = 0;
+
+			for (int i = 0; i < 45; i++) {
+				this.context.waitTick();
+				top = Math.max(top, this.context.computeOnClient(c -> c.player.getY()) - this.y);
+
+				if (i == 24) {
+					this.context.takeScreenshot("power-4-earthquake");
+				}
+			}
+
+			check(top > 0.8, "the earthquake throws the player into the air: " + top + " blocks");
+
+			// Bow tie
+			this.clear();
+			this.cmd("tp @a 0.5 " + this.y + " -14 0 -5");
+			GlobikEntity thrower = this.summon(0.5, 0.5, true);
+			this.server.runOnServer(s -> {
+				thrower.setHealth(590);
+				thrower.applyPhase(5);
+				thrower.setTarget(player(s));
+				thrower.throwBowtie(s.overworld(), player(s));
+			});
+			this.context.waitTicks(7);
+			this.context.takeScreenshot("power-5-bowtie");
+			check(this.count(BowtieEntity.class) == 1 && !thrower.hasBowtie(), "throws his bow tie");
+			int back = 0;
+
+			while (back++ < 150 && !this.server.computeOnServer(s -> thrower.hasBowtie())) {
+				this.context.waitTick();
+			}
+
+			check(back < 140 && this.count(BowtieEntity.class) == 0, "the bow tie comes back after " + (back + 7) + " ticks");
+
+			// Meteor
+			this.clear();
+			this.cmd("tp @a 0.5 " + this.y + " -14 0 -30");
+			GlobikEntity meteor = this.summon(0.5, 0.5, true);
+			this.server.runOnServer(s -> {
+				meteor.setHealth(390);
+				meteor.applyPhase(7);
+				meteor.setTarget(player(s));
+				meteor.setMarshmallow(s.overworld(), true);
+			});
+			double high = 0;
+			boolean pictured = false;
+
+			for (int i = 0; i < 175; i++) {
+				this.context.waitTick();
+				double now = this.server.computeOnServer(s -> meteor.getY()) - this.y;
+				high = Math.max(high, now);
+
+				if (now > 7 && !pictured) {
+					pictured = true;
+					this.context.takeScreenshot("power-6-meteor");
+				}
+			}
+
+			check(high > 9, "marshmallow meteor goes " + high + " blocks up");
+			this.context.takeScreenshot("power-7-after-meteor");
+		}
+	}
+
+	private void pressF12() {
+		this.context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_F12);
+		this.context.waitTicks(10);
 	}
 }

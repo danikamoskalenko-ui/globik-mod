@@ -11,4 +11,5 @@ public class GlobikRenderState extends LivingEntityRenderState {
 	public float squash;
 	/** Blocks per tick, up is positive. */
 	public float rising;
+	public boolean bowtie = true;
 }

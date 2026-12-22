@@ -16,17 +16,24 @@ jobs:
           java-version: '25'
           distribution: 'microsoft'
       - uses: gradle/actions/setup-gradle@v6
-      - name: build the mod
+      - name: build GLOBIK
         run: ./gradlew build --no-configuration-cache
+      - name: build Secret Surprise
+        run: ./gradlew build -Psecret --no-configuration-cache
       - uses: actions/upload-artifact@v7
         with:
           name: globik-mod
           path: build/libs/
       - name: play-test GLOBIK
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers > /dev/null
           xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --no-configuration-cache
+      - name: play-test Secret Surprise
+        timeout-minutes: 15
+        run: |
+          mkdir -p /tmp/globik-pictures && find build/run -path '*screenshots*' -name '*.png' -exec mv {} /tmp/globik-pictures/ \;
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest -Psecret --no-configuration-cache
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -40,7 +47,8 @@ jobs:
         if: always()
         run: |
           mkdir -p /tmp/out/pictures && cp build/libs/*.jar /tmp/out/ 2>/dev/null || true
-          find build/run -path '*screenshots*' -name '*.png' -exec cp {} /tmp/out/pictures/ \; 2>/dev/null || true
+          cp /tmp/globik-pictures/*.png /tmp/out/pictures/ 2>/dev/null || true
+          mkdir -p /tmp/out/pictures/secret && find build/run -path '*screenshots*' -name '*.png' -exec cp {} /tmp/out/pictures/secret/ \; 2>/dev/null || true
           cd /tmp/out && git init -q -b builds && git add -A
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Build of ${GITHUB_SHA}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" builds

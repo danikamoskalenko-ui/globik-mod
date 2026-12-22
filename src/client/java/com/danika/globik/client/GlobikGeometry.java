@@ -129,4 +129,17 @@ final class GlobikGeometry {
 				PartPose.offsetAndRotation(0f, -8f, -20f, 0f, 0f, 0f));
 		return LayerDefinition.create(mesh, 512, 256);
 	}
+
+	/** Just the bow tie, for when he throws it. */
+	static LayerDefinition createBowtie() {
+		MeshDefinition mesh = new MeshDefinition();
+		mesh.getRoot().addOrReplaceChild("bowtie", CubeListBuilder.create()
+				.texOffs(0, 141).addBox(-1.5f, -1.5f, -1.8f, 3f, 3f, 3f)
+				.texOffs(12, 141).addBox(-3.5f, -2f, -1.2f, 2f, 4f, 2f)
+				.texOffs(354, 117).addBox(-6.5f, -3.5f, -1.5f, 3f, 7f, 3f)
+				.texOffs(20, 141).addBox(1.5f, -2f, -1.2f, 2f, 4f, 2f)
+				.texOffs(366, 117).addBox(3.5f, -3.5f, -1.5f, 3f, 7f, 3f),
+				PartPose.offset(0, 20, 0));
+		return LayerDefinition.create(mesh, 512, 256);
+	}
 }
