@@ -1,0 +1,81 @@
+{
+	"stomp": {
+		"subtitle": "subtitles.globik.stomp",
+		"sounds": [
+			{
+				"name": "globik:stomp1",
+				"attenuation_distance": 40
+			},
+			{
+				"name": "globik:stomp2",
+				"attenuation_distance": 40
+			},
+			{
+				"name": "globik:stomp3",
+				"attenuation_distance": 40
+			}
+		]
+	},
+	"blow": {
+		"subtitle": "subtitles.globik.blow",
+		"sounds": [
+			{
+				"name": "globik:blow",
+				"attenuation_distance": 32
+			}
+		]
+	},
+	"roar": {
+		"subtitle": "subtitles.globik.roar",
+		"sounds": [
+			{
+				"name": "globik:roar",
+				"attenuation_distance": 64
+			}
+		]
+	},
+	"ambient": {
+		"subtitle": "subtitles.globik.ambient",
+		"sounds": [
+			{
+				"name": "globik:ambient1",
+				"attenuation_distance": 24
+			},
+			{
+				"name": "globik:ambient2",
+				"attenuation_distance": 24
+			}
+		]
+	},
+	"hurt": {
+		"subtitle": "subtitles.globik.hurt",
+		"sounds": [
+			{
+				"name": "globik:hurt1",
+				"attenuation_distance": 24
+			},
+			{
+				"name": "globik:hurt2",
+				"attenuation_distance": 24
+			}
+		]
+	},
+	"death": {
+		"subtitle": "subtitles.globik.death",
+		"sounds": [
+			{
+				"name": "globik:death",
+				"attenuation_distance": 48
+			}
+		]
+	},
+	"squish": {
+		"subtitle": "subtitles.globik.squish",
+		"sounds": [
+			{
+				"name": "globik:squish",
+				"attenuation_distance": 32
+			}
+		]
+	}
+}

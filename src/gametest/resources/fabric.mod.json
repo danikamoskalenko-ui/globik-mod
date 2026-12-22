@@ -1,0 +1,12 @@
+{
+	"schemaVersion": 1,
+	"id": "globik-test",
+	"version": "1.0.0",
+	"name": "GLOBIK tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"com.danika.globik.GlobikClientTest"
+		]
+	}
+}

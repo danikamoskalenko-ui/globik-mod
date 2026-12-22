@@ -1,0 +1,271 @@
+package com.danika.globik;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+
+/** Plays the real game, checks GLOBIK does what he should, and takes pictures of him. */
+@SuppressWarnings("UnstableApiUsage")
+public class GlobikClientTest implements FabricClientGameTest {
+	private ClientGameTestContext context;
+	private TestServerContext server;
+	private int y;
+
+	private static void check(boolean ok, String what) {
+		System.out.println((ok ? "GLOBIK-TEST ok   " : "GLOBIK-TEST FAIL ") + what);
+
+		if (!ok) {
+			failures++;
+		}
+	}
+
+	private static int failures;
+
+	private GlobikEntity summon(double x, double z, boolean ai) {
+		return this.server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			GlobikEntity globik = GlobikMod.GLOBIK.create(level, EntitySpawnReason.COMMAND);
+			globik.snapTo(x, this.y, z, 180, 0);
+			globik.setYBodyRot(180);
+			globik.setYHeadRot(180);
+			globik.setNoAi(!ai);
+			globik.setPersistenceRequired();
+			level.addFreshEntity(globik);
+			return globik;
+		});
+	}
+
+	private void cmd(String command) {
+		this.server.runCommand(command);
+	}
+
+	private void clear() {
+		this.cmd("kill @e[type=!player]");
+		this.context.waitTicks(25);
+		this.cmd("kill @e[type=!player]");
+		this.cmd("fill -20 " + this.y + " -20 20 " + (this.y + 14) + " 20 air");
+		this.cmd("fill -20 " + (this.y - 1) + " -20 20 " + (this.y - 1) + " 20 snow_block");
+	}
+
+	private ServerPlayer player(net.minecraft.server.MinecraftServer s) {
+		return s.getPlayerList().getPlayers().get(0);
+	}
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		this.context = context;
+
+		try (TestSingleplayerContext world = context.worldBuilder().create()) {
+			this.server = world.getServer();
+			world.getConnection().waitForChunksRender();
+			this.y = this.server.computeOnServer(s -> player(s).blockPosition().getY());
+			this.cmd("gamerule spawn_mobs false");
+			this.cmd("difficulty normal");
+			this.cmd("time set noon");
+			this.cmd("fillbiome -40 " + (this.y - 3) + " -40 40 " + (this.y + 20) + " 40 minecraft:snowy_plains");
+			this.clear();
+			this.cmd("gamemode creative @a");
+			this.cmd("tp @a 0.5 " + this.y + " -6 0 -2");
+
+			// Portraits
+			GlobikEntity still = this.summon(0.5, 0.5, false);
+			context.waitTicks(20);
+			world.getConnection().waitForChunksRender();
+			context.takeScreenshot("1-front");
+			this.cmd("tp @a 5 " + (this.y + 1) + " -4.5 45 2");
+			context.waitTicks(10);
+			context.takeScreenshot("2-side");
+			this.server.runOnServer(s -> still.setBlowing(true));
+			this.cmd("tp @a 3 " + (this.y + 1) + " -4.5 27 -8");
+			context.waitTicks(20);
+			context.takeScreenshot("3-mouth-open");
+			this.server.runOnServer(s -> {
+				still.setBlowing(false);
+				still.setMarshmallow(s.overworld(), true);
+			});
+			context.waitTicks(25);
+			context.takeScreenshot("4-marshmallow");
+
+			// Phases and sizes
+			for (int phase = 1; phase <= 10; phase++) {
+				int p = phase;
+				float height = this.server.computeOnServer(s -> {
+					still.setMarshmallow(s.overworld(), false);
+					still.setHealth(still.getMaxHealth() * (1 - (p - 1) / 10f) - (p == 1 ? 0 : 0.5f));
+					still.updatePhase(s.overworld());
+					return still.getBbHeight();
+				});
+				int now = this.server.computeOnServer(s -> still.getPhase());
+				check(now == p, "phase " + p + " reached (is " + now + "), height " + height);
+				check(height <= 8.001f, "phase " + p + " is no taller than 8 blocks");
+			}
+
+			this.cmd("tp @a 0.5 " + this.y + " -13 0 -10");
+			context.waitTicks(30);
+			context.takeScreenshot("5-phase-10-size");
+
+			// He notices, chases and stomps
+			this.clear();
+			this.cmd("effect give @a resistance infinite 4 true");
+			this.cmd("gamemode survival @a");
+			this.cmd("tp @a 0.5 " + this.y + " -10 0 0");
+			GlobikEntity hunter = this.summon(0.5, 8, true);
+			double before = this.server.computeOnServer(s -> (double) hunter.distanceTo(player(s)));
+			double[] shake = {0};
+
+			for (int i = 0; i < 70; i++) {
+				context.waitTick();
+				shake[0] = Math.max(shake[0], context.computeOnClient(c -> (double) Math.abs(com.danika.globik.client.ScreenShake.yaw())));
+			}
+
+			double after = this.server.computeOnServer(s -> (double) hunter.distanceTo(player(s)));
+			check(after < before - 3, "chases the player: " + before + " -> " + after + " blocks");
+			check(shake[0] > 0.05, "screen shakes when he stomps nearby: " + shake[0] + " degrees");
+			context.takeScreenshot("6-chase");
+
+			// Breath pushes the player
+			this.cmd("tp @a 0.5 " + this.y + " -5 0 0");
+			this.server.runOnServer(s -> {
+				hunter.snapTo(0.5, this.y, 1, 180, 0);
+				hunter.setTarget(player(s));
+				hunter.setBlowing(true);
+			});
+			Vec3 from = this.server.computeOnServer(s -> player(s).position());
+			context.waitTicks(34);
+			context.takeScreenshot("7-blowing");
+			context.waitTicks(20);
+			Vec3 to = this.server.computeOnServer(s -> player(s).position());
+			check(to.z < from.z - 2, "breath blows the player away: z " + from.z + " -> " + to.z);
+
+			// Marshmallow bounce
+			this.cmd("tp @a 0.5 " + this.y + " -9 0 0");
+			this.server.runOnServer(s -> {
+				hunter.snapTo(0.5, this.y, 4, 180, 0);
+				hunter.applyPhase(4);
+				hunter.setHealth(270);
+				hunter.setBlowing(false);
+				hunter.setTarget(player(s));
+				hunter.setMarshmallow(s.overworld(), true);
+			});
+			AtomicReference<Double> top = new AtomicReference<>(0.0);
+
+			for (int i = 0; i < 45; i++) {
+				context.waitTick();
+				top.set(Math.max(top.get(), this.server.computeOnServer(s -> hunter.getY() - this.y)));
+
+				if (i == 31) {
+					context.takeScreenshot("8-marshmallow-hop");
+				}
+			}
+
+			check(top.get() > 1, "marshmallow bounces: " + top.get() + " blocks high");
+
+			// Too far away to hear or feel
+			this.clear();
+			this.cmd("tp @a 0.5 " + this.y + " -60 180 0");
+			GlobikEntity far = this.summon(0.5, 0.5, true);
+			context.waitTicks(30);
+			double farShake = 0;
+
+			for (int i = 0; i < 40; i++) {
+				context.waitTick();
+				farShake = Math.max(farShake, context.computeOnClient(c -> (double) Math.abs(com.danika.globik.client.ScreenShake.yaw())));
+			}
+
+			check(farShake == 0, "no shake from 60 blocks away");
+			check(GlobikMod.STOMP.getRange(1) == 40, "stomps can be heard up to 40 blocks");
+
+			// Destruction, first with mobGriefing off, then on
+			for (boolean griefing : new boolean[] {false, true}) {
+				this.clear();
+				this.cmd("gamerule mob_griefing " + griefing);
+				this.cmd("fill -7 " + this.y + " 0 7 " + (this.y + 7) + " 4 stone_bricks");
+				this.cmd("fill -7 " + this.y + " 2 7 " + (this.y + 7) + " 2 obsidian");
+				this.cmd("tp @a 0.5 " + this.y + " -9 0 -15");
+				GlobikEntity smasher = this.summon(0.5, 12, true);
+				this.server.runOnServer(s -> {
+					smasher.setHealth(39);
+					smasher.applyPhase(10);
+				});
+
+				for (int i = 0; i < 12; i++) {
+					context.waitTicks(10);
+
+					if (griefing && (i == 3 || i == 5 || i == 7)) {
+						context.takeScreenshot("9-phase-10-smash-" + i);
+					}
+				}
+
+				int left = this.server.computeOnServer(s -> {
+					int count = 0;
+
+					for (BlockPos pos : BlockPos.betweenClosed(-7, this.y, 0, 7, this.y + 7, 4)) {
+						count += s.overworld().getBlockState(pos).isAir() ? 0 : 1;
+					}
+
+					return count;
+				});
+				check(griefing ? left < 450 : left == 600, "mobGriefing " + griefing + ": " + left + " of 600 wall blocks left");
+
+				if (griefing) {
+					// He kills everybody, then calms down.
+					this.cmd("effect clear @a");
+					this.cmd("gamerule immediate_respawn false");
+					int waited = 0;
+
+					while (waited++ < 60 && this.server.computeOnServer(s -> player(s).isAlive())) {
+						context.waitTicks(10);
+					}
+
+					check(!this.server.computeOnServer(s -> player(s).isAlive()), "phase 10 kills the player");
+					context.waitTicks(140);
+					int phase = this.server.computeOnServer(s -> smasher.getPhase());
+					check(phase == 1, "calms down once everybody is dead (phase " + phase + ")");
+					context.runOnClient(c -> c.player.respawn());
+					context.waitTicks(20);
+				}
+			}
+
+			// Surprise spawns, above and below ground
+			this.cmd("gamerule spawn_mobs true");
+
+			for (boolean underground : new boolean[] {false, true}) {
+				this.clear();
+				this.cmd("gamemode creative @a");
+				this.cmd("tp @a 0.5 " + this.y + " 0.5 0 0");
+
+				if (underground) {
+					for (int x = -40; x < 40; x += 20) {
+						this.cmd("fill " + x + " " + (this.y + 9) + " -40 " + (x + 19) + " " + (this.y + 11) + " 40 stone");
+					}
+				}
+
+				context.waitTicks(10);
+				String result = this.server.computeOnServer(s -> {
+					GlobikEntity found = GlobikSpawner.trySpawnNear(s.overworld(), player(s));
+					return found == null ? null : found.blockPosition() + ", " + (int) found.distanceTo(player(s)) + " blocks away";
+				});
+				check(result != null, "surprise spawn " + (underground ? "underground" : "on the surface") + ": " + result);
+			}
+
+			this.cmd("fillbiome -40 " + (this.y - 3) + " -40 40 " + (this.y + 20) + " 40 minecraft:plains");
+			this.clear();
+			context.waitTicks(10);
+			check(this.server.computeOnServer(s -> GlobikSpawner.trySpawnNear(s.overworld(), player(s)) == null), "never appears in a biome without snow");
+			check(far != null && Blocks.SNOW != null, "finished");
+		}
+
+		if (failures > 0) {
+			throw new AssertionError(failures + " GLOBIK checks failed");
+		}
+	}
+}

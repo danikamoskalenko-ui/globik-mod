@@ -1,0 +1,12 @@
+{
+	"entity.globik.globik": "GLOBIK",
+	"item.globik.globik_spawn_egg": "GLOBIK Spawn Egg",
+	"globik.boss_bar": "GLOBIK - Phase %s/%s",
+	"subtitles.globik.stomp": "GLOBIK stomps",
+	"subtitles.globik.blow": "GLOBIK blows",
+	"subtitles.globik.roar": "GLOBIK roars",
+	"subtitles.globik.ambient": "GLOBIK groans",
+	"subtitles.globik.hurt": "GLOBIK hurts",
+	"subtitles.globik.death": "GLOBIK dies",
+	"subtitles.globik.squish": "Marshmallow squishes"
+}

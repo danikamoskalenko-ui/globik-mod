@@ -3,7 +3,35 @@
 	"id": "globik",
 	"version": "${version}",
 	"name": "GLOBIK",
+	"description": "A giant, stomping, bow-tied menace that appears in snowy biomes when you least expect him. 10 phases, a marshmallow form and very little respect for your house.",
+	"authors": [
+		"danikamoskalenko-ui"
+	],
+	"contact": {
+		"sources": "https://github.com/danikamoskalenko-ui/globik-mod",
+		"issues": "https://github.com/danikamoskalenko-ui/globik-mod/issues"
+	},
+	"license": "All-Rights-Reserved",
+	"icon": "assets/globik/icon.png",
 	"environment": "*",
-	"entrypoints": { "main": ["com.danika.globik.GlobikMod"] },
-	"depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*" }
+	"entrypoints": {
+		"main": [
+			"com.danika.globik.GlobikMod"
+		],
+		"client": [
+			"com.danika.globik.client.GlobikClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "globik.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
 }

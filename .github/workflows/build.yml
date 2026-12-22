@@ -1,7 +1,7 @@
+# Builds the mod on every push, then plays it in a real game to check that GLOBIK works.
 name: build
 on:
   push:
-    branches: [globik, main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,11 +15,23 @@ jobs:
           java-version: '25'
           distribution: 'microsoft'
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew build --no-configuration-cache
-      - name: list game class signatures
-        if: ${{ hashFiles('probe.txt') != '' }}
+      - name: build the mod
+        run: ./gradlew build --no-configuration-cache
+      - uses: actions/upload-artifact@v7
+        with:
+          name: globik-mod
+          path: build/libs/
+      - name: play-test GLOBIK
+        timeout-minutes: 20
         run: |
-          find ~/.gradle .gradle -name 'minecraft*.jar' -o -name 'fabric-*api*.jar' -o -name 'fabric-*-v[0-9]*.jar' | grep -v sources | sort > jars.txt
-          cat jars.txt
-          CP=$(paste -sd: jars.txt)
-          while read c; do echo "##### $c"; javap -protected -cp "$CP" "$c" 2>&1 | grep -v '^Compiled from' || true; done < probe.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers > /dev/null
+          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --no-configuration-cache
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: play-test
+          path: |
+            build/run/**/screenshots/
+            build/run/**/logs/latest.log
+            build/run/**/crash-reports/
+          if-no-files-found: ignore
