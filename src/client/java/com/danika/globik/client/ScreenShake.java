@@ -13,7 +13,7 @@ public final class ScreenShake {
 	}
 
 	static void add(float amount) {
-		strength = Mth.clamp(Math.max(strength, amount) + amount * 0.15f, 0, 1.3f);
+		strength = Math.clamp(Math.max(strength, amount) + amount * 0.15f, 0, 1.3f);
 	}
 
 	static void tick() {

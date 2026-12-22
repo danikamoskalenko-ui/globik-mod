@@ -29,7 +29,7 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 	@Override
 	public void setupAnim(GlobikRenderState state) {
 		super.setupAnim(state);
-		float melt = Mth.clamp(state.marshmallow, 0, 1);
+		float melt = Math.clamp(state.marshmallow, 0, 1);
 		this.globik.visible = melt < 1;
 		this.marshmallow.visible = melt > 0;
 		this.animateGlobik(state, 1 - melt);
@@ -52,12 +52,12 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 		float breath = Mth.sin(state.ageInTicks * 0.09f) * 0.012f;
 		this.body.xScale = 1 + breath;
 		this.body.zScale = 1 + breath;
-		this.head.yRot = Mth.clamp(state.yRot, -70, 70) * Mth.DEG_TO_RAD;
-		this.head.xRot = Mth.clamp(state.xRot, -35, 30) * Mth.DEG_TO_RAD;
+		this.head.yRot = Math.clamp(state.yRot, -70, 70) * Mth.DEG_TO_RAD;
+		this.head.xRot = Math.clamp(state.xRot, -35, 30) * Mth.DEG_TO_RAD;
 		this.head.zRot = -this.body.zRot * 1.3f;
 
 		// The mouth: neck stretches up, jaw drops to nearly twice its size, belly puffs out.
-		float open = Mth.sin(Mth.clamp(state.mouth, 0, 1) * Mth.HALF_PI);
+		float open = Mth.sin(Math.clamp(state.mouth, 0, 1) * Mth.HALF_PI);
 		float shake = open * Mth.sin(state.ageInTicks * 2.4f) * 0.025f;
 		this.jaw.xScale = 1 + 0.35f * open;
 		this.jaw.yScale = 1 + 0.8f * open + shake;
@@ -75,7 +75,7 @@ public class GlobikModel extends EntityModel<GlobikRenderState> {
 	}
 
 	private void animateMarshmallow(GlobikRenderState state, float size) {
-		float stretch = Mth.clamp(Math.abs(state.rising) * 0.28f, 0, 0.18f) - 0.42f * state.squash + Mth.sin(state.ageInTicks * 0.35f) * 0.015f;
+		float stretch = Math.clamp(Math.abs(state.rising) * 0.28f, 0, 0.18f) - 0.42f * state.squash + Mth.sin(state.ageInTicks * 0.35f) * 0.015f;
 		float grow = 1.18f * (size + Mth.sin(size * Mth.PI) * 0.12f);
 		this.marshmallow.yScale = Math.max(grow * (1 + stretch), 0.01f);
 		this.marshmallow.xScale = this.marshmallow.zScale = Math.max(grow * (1 - stretch * 0.55f), 0.01f);

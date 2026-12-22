@@ -175,7 +175,7 @@ public class GlobikEntity extends Monster {
 	}
 
 	void updatePhase(ServerLevel level) {
-		int earned = Mth.clamp(1 + (int) ((1 - this.getHealth() / this.getMaxHealth()) * LAST_PHASE + 1.0e-4), 1, LAST_PHASE);
+		int earned = Math.clamp(1 + (int) ((1 - this.getHealth() / this.getMaxHealth()) * LAST_PHASE + 1.0e-4), 1, LAST_PHASE);
 
 		if (earned > this.getPhase()) {
 			this.applyPhase(earned);
@@ -598,7 +598,7 @@ public class GlobikEntity extends Monster {
 	@Override
 	protected void readAdditionalSaveData(ValueInput input) {
 		super.readAdditionalSaveData(input);
-		this.applyPhase(Mth.clamp(input.getInt("globik_phase").orElse(1), 1, LAST_PHASE));
+		this.applyPhase(Math.clamp(input.getInt("globik_phase").orElse(1), 1, LAST_PHASE));
 	}
 
 	// ---------------------------------------------------------------- sounds
