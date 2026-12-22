@@ -79,7 +79,7 @@ public class GlobikEntity extends Monster {
 	private double lastZ;
 	private float strideLeft = 1;
 	private int blowTicks;
-	private int blowCooldown = 60;
+	private int blowCooldown = 90;
 	private int marshmallowTicks;
 	private int marshmallowCooldown = 100;
 	private int hopDelay;
@@ -346,7 +346,7 @@ public class GlobikEntity extends Monster {
 
 		if (!this.isBlowing()) {
 			if (--this.blowCooldown <= 0 && target != null && this.onGround()
-					&& this.distanceTo(target) > this.getBbWidth() * 0.5 + 1 && this.distanceTo(target) < this.blowRange()
+					&& this.distanceTo(target) > this.getBbWidth() * 0.5 + 1 && this.distanceTo(target) < this.blowRange() * 0.7 // close enough that it really throws you
 					&& this.hasLineOfSight(target)) {
 				this.setBlowing(true);
 			}
