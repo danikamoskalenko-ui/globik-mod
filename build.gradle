@@ -20,15 +20,6 @@ base {
 loom {
 	splitEnvironmentSourceSets()
 
-	runs {
-		configureEach {
-			// The play-tests check the creator's summon key, so they play as the creator (offline).
-			if (it.name == "clientGameTest") {
-				programArgs "--username", "DanielHorseGamer", "--uuid", "270db466c599428a923ee138b608a77a"
-			}
-		}
-	}
-
 	mods {
 		"globik" {
 			sourceSet sourceSets.main
