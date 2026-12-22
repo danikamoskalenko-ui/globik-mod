@@ -56,6 +56,19 @@ public class GlobikClientTest implements FabricClientGameTest {
 		this.cmd("fill -20 " + (this.y - 1) + " -20 20 " + (this.y - 1) + " 20 snow_block");
 	}
 
+	private void biome(String name) {
+		for (int x = -48; x < 48; x += 32) {
+			for (int z = -48; z < 48; z += 32) {
+				this.cmd("fillbiome " + x + " " + (this.y - 4) + " " + z + " " + (x + 31) + " " + (this.y + 16) + " " + (z + 31) + " minecraft:" + name);
+			}
+		}
+	}
+
+	private String describe(GlobikEntity g) {
+		return this.server.computeOnServer(s -> "phase " + g.getPhase() + ", health " + g.getHealth() + ", height " + g.getBbHeight() + ", at " + g.position()
+				+ ", target " + g.getTarget() + ", removed " + g.isRemoved() + ", age " + g.tickCount + ", blowing " + g.isBlowing() + ", marshmallow " + g.isMarshmallow());
+	}
+
 	private ServerPlayer player(net.minecraft.server.MinecraftServer s) {
 		return s.getPlayerList().getPlayers().get(0);
 	}
@@ -71,7 +84,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 			this.cmd("gamerule spawn_mobs false");
 			this.cmd("difficulty normal");
 			this.cmd("time set noon");
-			this.cmd("fillbiome -40 " + (this.y - 3) + " -40 40 " + (this.y + 20) + " 40 minecraft:snowy_plains");
+			this.biome("snowy_plains");
 			this.clear();
 			this.cmd("gamemode creative @a");
 			this.cmd("tp @a 0.5 " + this.y + " -6 0 -2");
@@ -98,15 +111,16 @@ public class GlobikClientTest implements FabricClientGameTest {
 			// Phases and sizes
 			for (int phase = 1; phase <= 10; phase++) {
 				int p = phase;
-				float height = this.server.computeOnServer(s -> {
+				this.server.runOnServer(s -> {
 					still.setMarshmallow(s.overworld(), false);
 					still.setHealth(still.getMaxHealth() * (1 - (p - 1) / 10f) - (p == 1 ? 0 : 0.5f));
 					still.updatePhase(s.overworld());
-					return still.getBbHeight();
 				});
+				context.waitTicks(3);
+				float height = this.server.computeOnServer(s -> still.getBbHeight());
 				int now = this.server.computeOnServer(s -> still.getPhase());
 				check(now == p, "phase " + p + " reached (is " + now + "), height " + height);
-				check(height <= 8.001f, "phase " + p + " is no taller than 8 blocks");
+				check(Math.abs(height - 3.5f * GlobikEntity.scaleIn(p)) < 0.01 && height <= 8.001f, "phase " + p + " height is " + height + " blocks");
 			}
 
 			this.cmd("tp @a 0.5 " + this.y + " -13 0 -10");
@@ -122,15 +136,20 @@ public class GlobikClientTest implements FabricClientGameTest {
 			double before = this.server.computeOnServer(s -> (double) hunter.distanceTo(player(s)));
 			double[] shake = {0};
 
-			for (int i = 0; i < 70; i++) {
+			for (int i = 0; i < 130; i++) {
 				context.waitTick();
+
+				if (i == 70) {
+					context.takeScreenshot("6-chase");
+				}
+
 				shake[0] = Math.max(shake[0], context.computeOnClient(c -> (double) Math.abs(com.danika.globik.client.ScreenShake.yaw())));
 			}
 
 			double after = this.server.computeOnServer(s -> (double) hunter.distanceTo(player(s)));
 			check(after < before - 3, "chases the player: " + before + " -> " + after + " blocks");
-			check(shake[0] > 0.05, "screen shakes when he stomps nearby: " + shake[0] + " degrees");
-			context.takeScreenshot("6-chase");
+			check(shake[0] > 0.3, "screen shakes when he stomps nearby: " + shake[0] + " degrees");
+			System.out.println("GLOBIK-TEST info " + this.describe(hunter));
 
 			// Breath pushes the player
 			this.cmd("tp @a 0.5 " + this.y + " -5 0 0");
@@ -227,7 +246,9 @@ public class GlobikClientTest implements FabricClientGameTest {
 					}
 
 					check(!this.server.computeOnServer(s -> player(s).isAlive()), "phase 10 kills the player");
+					System.out.println("GLOBIK-TEST info " + this.describe(smasher));
 					context.waitTicks(140);
+					System.out.println("GLOBIK-TEST info " + this.describe(smasher));
 					int phase = this.server.computeOnServer(s -> smasher.getPhase());
 					check(phase == 1, "calms down once everybody is dead (phase " + phase + ")");
 					context.runOnClient(c -> c.player.respawn());
@@ -257,7 +278,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 				check(result != null, "surprise spawn " + (underground ? "underground" : "on the surface") + ": " + result);
 			}
 
-			this.cmd("fillbiome -40 " + (this.y - 3) + " -40 40 " + (this.y + 20) + " 40 minecraft:plains");
+			this.biome("plains");
 			this.clear();
 			context.waitTicks(10);
 			check(this.server.computeOnServer(s -> GlobikSpawner.trySpawnNear(s.overworld(), player(s)) == null), "never appears in a biome without snow");

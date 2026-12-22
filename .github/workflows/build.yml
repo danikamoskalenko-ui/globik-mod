@@ -2,9 +2,10 @@
 name: build
 on:
   push:
+    branches-ignore: [builds]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write # to save the finished mod and play-test pictures to the "builds" branch
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -35,3 +36,11 @@ jobs:
             build/run/**/logs/latest.log
             build/run/**/crash-reports/
           if-no-files-found: ignore
+      - name: save the mod and pictures to the builds branch
+        if: always()
+        run: |
+          mkdir -p /tmp/out/pictures && cp build/libs/*.jar /tmp/out/ 2>/dev/null || true
+          find build/run -path '*screenshots*' -name '*.png' -exec cp {} /tmp/out/pictures/ \; 2>/dev/null || true
+          cd /tmp/out && git init -q -b builds && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Build of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" builds

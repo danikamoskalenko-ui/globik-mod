@@ -112,7 +112,7 @@ public class GlobikEntity extends Monster {
 	}
 
 	private static double speedIn(int phase) {
-		return 0.22 + 0.012 * (phase - 1);
+		return 0.27 + 0.012 * (phase - 1);
 	}
 
 	private static double damageIn(int phase) {
