@@ -1,0 +1,9 @@
+{
+	"schemaVersion": 1,
+	"id": "globik",
+	"version": "${version}",
+	"name": "GLOBIK",
+	"environment": "*",
+	"entrypoints": { "main": ["com.danika.globik.GlobikMod"] },
+	"depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*" }
+}
