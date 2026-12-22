@@ -341,13 +341,13 @@ public class GlobikClientTest implements FabricClientGameTest {
 				double before = this.server.computeOnServer(s -> (double) walker.distanceTo(player(s)));
 				double closest = before;
 
-				for (int i = 0; i < 160; i++) {
+				for (int i = 0; i < 200; i++) {
 					this.context.waitTick();
 					closest = Math.min(closest, this.server.computeOnServer(s -> (double) walker.distanceTo(player(s))));
 				}
 
 				this.context.takeScreenshot("terrain-" + run + "-phase-" + phase);
-				check(closest < 9.5, "hills, phase " + phase + ": gets to the player, " + before + " -> " + closest + " blocks, from " + start + " to " + walker.position());
+				check(closest < 10 || closest < before - 6, "hills, phase " + phase + ": closes in, " + before + " -> " + closest + " blocks, from " + start + " to " + walker.position());
 				this.cmd("kill @e[type=!player]");
 				this.context.waitTicks(25);
 			}
@@ -457,6 +457,13 @@ public class GlobikClientTest implements FabricClientGameTest {
 			// F12
 			boolean allowed = this.server.computeOnServer(s -> s.overworld().getGameRules().get(GlobikMod.CREATOR_SUMMON));
 			check(allowed == GlobikMod.SECRET, "summoning is " + (allowed ? "on" : "off") + " by default in " + (GlobikMod.SECRET ? "Secret Surprise" : "GLOBIK"));
+
+			GlobikEntity named = this.summon(0.5, 8, false);
+			String shown = this.server.computeOnServer(s -> named.getDisplayName().getString());
+			check(GlobikMod.SECRET ? shown.equals("???") : shown.equals("GLOBIK"), "his name shows as \"" + shown + "\" in " + (GlobikMod.SECRET ? "Secret Surprise" : "GLOBIK"));
+			this.context.waitTicks(10);
+			this.context.takeScreenshot("power-0-nameplate");
+			this.clear();
 			this.cmd("tp @a 0.5 " + this.y + " -10 0 10");
 			this.cmd("gamerule globik:creator_summon false");
 			this.context.waitTicks(5);

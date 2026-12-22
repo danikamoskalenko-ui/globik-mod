@@ -1,6 +1,7 @@
 package com.danika.globik;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
@@ -71,6 +72,16 @@ public class MiniGlobikEntity extends Monster {
 	public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
 		Entity attacker = source.getEntity();
 		return !source.is(DamageTypes.FREEZE) && !(attacker instanceof GlobikEntity) && !(attacker instanceof MiniGlobikEntity) && super.hurtServer(level, source, amount);
+	}
+
+	@Override
+	public Component getDisplayName() {
+		return GlobikMod.SECRET ? Component.literal("???") : super.getDisplayName();
+	}
+
+	@Override
+	public Component getTypeName() {
+		return GlobikMod.SECRET ? Component.literal("???") : super.getTypeName();
 	}
 
 	@Override

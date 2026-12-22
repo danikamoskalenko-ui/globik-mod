@@ -329,6 +329,10 @@ public class GlobikEntity extends Monster {
 	}
 
 	private void updateBossBar(ServerLevel level) {
+		if (GlobikMod.SECRET) {
+			return; // In Secret Surprise he's just there, with no boss bar to give him away.
+		}
+
 		this.bossBar.setProgress(this.getHealth() / this.getMaxHealth());
 
 		if (this.tickCount % 10 != 0) {
@@ -843,6 +847,17 @@ public class GlobikEntity extends Monster {
 	@Override
 	public boolean removeWhenFarAway(double distance) {
 		return this.getPhase() < LAST_PHASE;
+	}
+
+	/** In Secret Surprise he has no name, so death messages and the like never say GLOBIK. */
+	@Override
+	public Component getDisplayName() {
+		return GlobikMod.SECRET ? Component.literal("???") : super.getDisplayName();
+	}
+
+	@Override
+	public Component getTypeName() {
+		return GlobikMod.SECRET ? Component.literal("???") : super.getTypeName();
 	}
 
 	@Override
