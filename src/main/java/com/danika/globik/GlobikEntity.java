@@ -32,7 +32,6 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
-import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
@@ -41,6 +40,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
@@ -59,7 +59,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public class GlobikEntity extends Monster {
 	public static final int LAST_PHASE = 10;
-	public static final float BASE_WIDTH = 2.0f;
+	public static final float BASE_WIDTH = 1.95f;
 	public static final float BASE_HEIGHT = 3.5f;
 	public static final float MAX_HEIGHT = 8.0f;
 	private static final double HEALTH = 400;
@@ -85,6 +85,9 @@ public class GlobikEntity extends Monster {
 	private int hopDelay;
 	private boolean hopping;
 	private int alone;
+	private boolean walking;
+	private int stuckChecks;
+	private Vec3 lastCheck = Vec3.ZERO;
 
 	// Client side, eased every tick so the model never snaps
 	private float mouth;
@@ -137,7 +140,7 @@ public class GlobikEntity extends Monster {
 	protected void registerGoals() {
 		this.goalSelector.addGoal(0, new FloatGoal(this));
 		this.goalSelector.addGoal(1, new HuntGoal());
-		this.goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.75));
+		this.goalSelector.addGoal(6, new WanderGoal());
 		this.goalSelector.addGoal(7, new LookAtPlayerGoal(this, Player.class, 16));
 		this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
 		this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
@@ -220,8 +223,38 @@ public class GlobikEntity extends Monster {
 			}
 		}
 
-		if (this.getPhase() >= 3 && this.getTarget() != null && this.tickCount % 4 == 0) {
+		this.checkProgress();
+
+		if (this.tickCount % 4 == 0 && (this.getPhase() >= 3 || this.stuckChecks > 0) && this.getTarget() != null) {
 			this.smashAhead(level);
+		}
+	}
+
+	// ---------------------------------------------------------------- walking
+
+	/**
+	 * Heads straight for a spot. The game's route finding gives up on bumpy ground for anyone as wide as GLOBIK, so he
+	 * mostly relies on this, his big steps, and barging through whatever is in the way.
+	 */
+	private void walkStraightTo(double x, double y, double z, double speed) {
+		this.navigation.stop();
+		this.getMoveControl().setWantedPosition(x, y, z, speed);
+		this.walking = true;
+	}
+
+	/** Every second, checks that he's really getting somewhere when he is trying to walk. */
+	private void checkProgress() {
+		if (this.tickCount % 20 != 0) {
+			return;
+		}
+
+		boolean moved = this.position().subtract(this.lastCheck).horizontalDistance() > 0.5;
+		this.stuckChecks = this.walking && !moved ? this.stuckChecks + 1 : 0;
+		this.lastCheck = this.position();
+		this.walking = false;
+
+		if (this.stuckChecks > 0 && this.onGround()) {
+			this.getJumpControl().jump();
 		}
 	}
 
@@ -495,18 +528,20 @@ public class GlobikEntity extends Monster {
 
 	private void smashAhead(ServerLevel level) {
 		int phase = this.getPhase();
+		// Stuck behind something? He barges through it, even in the early phases.
+		float strength = Math.max(smashStrength(phase), this.stuckChecks >= 3 ? 2 : this.stuckChecks > 0 ? 0.65f : -1);
 		Vec3 ahead = Vec3.directionFromRotation(0, this.getYRot()).scale(phase >= LAST_PHASE ? 1.6 : 0.9);
 		AABB body = this.getBoundingBox().inflate(phase >= LAST_PHASE ? 0.7 : 0.35, 0, phase >= LAST_PHASE ? 0.7 : 0.35).expandTowards(ahead.x, 0, ahead.z);
 		LivingEntity target = this.getTarget();
 		double bottom = this.getY();
 
-		if (phase < LAST_PHASE) {
+		if (phase < LAST_PHASE && this.stuckChecks < 2) {
 			bottom += 1; // He just steps over anything lower.
-		} else if (target != null && this.onGround() && target.getY() < this.getY() - 1.5 && target.position().subtract(this.position()).horizontalDistance() < this.getBbWidth() + 4) {
+		} else if (phase >= LAST_PHASE && target != null && this.onGround() && target.getY() < this.getY() - 1.5 && target.position().subtract(this.position()).horizontalDistance() < this.getBbWidth() + 4) {
 			bottom -= 1; // No hiding in a hole: he digs down to you.
 		}
 
-		this.smash(level, new AABB(body.minX, bottom, body.minZ, body.maxX, body.maxY, body.maxZ), smashStrength(phase));
+		this.smash(level, new AABB(body.minX, bottom, body.minZ, body.maxX, body.maxY, body.maxZ), strength);
 	}
 
 	/** Obeys the mobGriefing game rule, so worlds can switch his destruction off. */
@@ -669,7 +704,7 @@ public class GlobikEntity extends Monster {
 
 	// ---------------------------------------------------------------- hunting
 
-	/** Walks to his target, and from phase 3 on goes straight through walls when there is no way round. */
+	/** Follows a route to his target if there is one, otherwise marches straight at them. */
 	private class HuntGoal extends Goal {
 		private int nextPath;
 		private int nextHit;
@@ -724,14 +759,14 @@ public class GlobikEntity extends Monster {
 
 			if (--this.nextPath <= 0) {
 				this.nextPath = 10;
-				boolean found = self.getPhase() < LAST_PHASE && self.navigation.moveTo(target, 1);
-				this.straight = !found || self.navigation.isStuck()
-						|| self.navigation.getPath() != null && !self.navigation.getPath().canReach() && self.getPhase() >= 3;
+				Path path = self.getPhase() < LAST_PHASE && self.stuckChecks == 0 ? self.navigation.createPath(target, 1) : null;
+				this.straight = path == null || !path.canReach() || !self.navigation.moveTo(path, 1);
 			}
 
 			if (this.straight) {
-				self.navigation.stop();
-				self.getMoveControl().setWantedPosition(target.getX(), target.getY(), target.getZ(), 1);
+				self.walkStraightTo(target.getX(), target.getY(), target.getZ(), 1);
+			} else {
+				self.walking = !self.navigation.isDone();
 			}
 
 			if (this.nextHit <= 0 && self.isWithinMeleeAttackRange(target) && self.level() instanceof ServerLevel level) {
@@ -742,5 +777,81 @@ public class GlobikEntity extends Monster {
 				self.shove(target, away.x, 0.25, away.z);
 			}
 		}
+	}
+
+	/** A slow, stomping stroll when he has nobody to chase. Stays out of water and lava and away from cliffs. */
+	private class WanderGoal extends Goal {
+		private Vec3 direction = Vec3.ZERO;
+		private int ticks;
+
+		WanderGoal() {
+			this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+		}
+
+		@Override
+		public boolean canUse() {
+			GlobikEntity self = GlobikEntity.this;
+
+			if (self.getTarget() != null || !self.onGround() || self.random.nextInt(reducedTickDelay(50)) != 0) {
+				return false;
+			}
+
+			for (int attempt = 0; attempt < 8; attempt++) {
+				this.direction = Vec3.directionFromRotation(0, self.random.nextFloat() * 360);
+
+				if (self.canWalkTowards(this.direction)) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		@Override
+		public boolean canContinueToUse() {
+			return this.ticks > 0 && GlobikEntity.this.getTarget() == null && GlobikEntity.this.stuckChecks == 0
+					&& (!GlobikEntity.this.onGround() || GlobikEntity.this.canWalkTowards(this.direction));
+		}
+
+		@Override
+		public boolean requiresUpdateEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			this.ticks = 60 + GlobikEntity.this.random.nextInt(100);
+		}
+
+		@Override
+		public void stop() {
+			GlobikEntity.this.stopInPlace();
+		}
+
+		@Override
+		public void tick() {
+			this.ticks--;
+			Vec3 to = GlobikEntity.this.position().add(this.direction.scale(4));
+			GlobikEntity.this.walkStraightTo(to.x, to.y, to.z, 0.7);
+		}
+	}
+
+	private boolean canWalkTowards(Vec3 direction) {
+		Vec3 ahead = this.position().add(direction.scale(this.getBbWidth() * 0.5 + 1));
+
+		for (int down = -1; down < 5; down++) {
+			BlockPos pos = BlockPos.containing(ahead.x, this.getY() - down, ahead.z);
+			BlockState state = this.level().getBlockState(pos);
+
+			if (!state.getFluidState().isEmpty()) {
+				return false;
+			}
+
+			if (!state.getCollisionShape(this.level(), pos).isEmpty()) {
+				return down >= 0 || this.maxUpStep() >= 1;
+			}
+		}
+
+		return false;
 	}
 }

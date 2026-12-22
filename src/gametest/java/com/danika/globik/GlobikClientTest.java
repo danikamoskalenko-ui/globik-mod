@@ -285,6 +285,7 @@ public class GlobikClientTest implements FabricClientGameTest {
 			check(far != null && Blocks.SNOW != null, "finished");
 		}
 
+		this.stuckSpots();
 		this.realTerrain();
 
 		if (failures > 0) {
@@ -364,6 +365,65 @@ public class GlobikClientTest implements FabricClientGameTest {
 			}
 
 			check(walked > 5, "hills: strolls around when nobody is there to chase, " + walked + " blocks in 30 seconds");
+		}
+	}
+
+	/** Bumpy places in a real player's world where version 1.0.0 stood still instead of chasing. */
+	private void stuckSpots() {
+		double[][] spots = {{145.5, 68, 95.5}, {-434.5, 111, 759.5}, {-456.5, 110, 803.5}};
+		double[][] sides = {{-17.1, 4.2}, {12, 10}, {10, -12}, {-9, -13}, {0, 16}, {16, 0}};
+
+		try (TestSingleplayerContext world = this.context.worldBuilder().setUseConsistentSettings(false).adjustSettings(ui -> ui.setSeed("-3641609592444412907")).create()) {
+			this.server = world.getServer();
+			world.getConnection().waitForChunksRender();
+			this.cmd("gamerule spawn_mobs false");
+			this.cmd("gamerule advance_time false");
+			this.cmd("difficulty normal");
+			this.cmd("time set noon");
+			this.cmd("effect give @a resistance infinite 4 true");
+
+			for (double[] spot : spots) {
+				for (double[] side : sides) {
+					this.cmd("kill @e[type=!player]");
+					this.cmd("gamemode survival @a");
+					this.cmd("tp @a " + spot[0] + " " + (spot[1] + 40) + " " + spot[2]);
+					this.context.waitTicks(2);
+					this.cmd("spreadplayers " + (spot[0] + side[0]) + " " + (spot[2] + side[1]) + " 0 1 false @a");
+					this.context.waitTicks(25);
+					GlobikEntity globik = this.server.computeOnServer(s -> {
+						ServerLevel level = s.overworld();
+						GlobikEntity g = GlobikMod.GLOBIK.create(level, EntitySpawnReason.COMMAND);
+						int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(spot[0]), (int) Math.floor(spot[2]));
+						g.snapTo(spot[0], top, spot[2], 0, 0);
+						g.setPersistenceRequired();
+						level.addFreshEntity(g);
+						g.setTarget(player(s));
+						return g;
+					});
+					Vec3 start = globik.position();
+					double before = this.server.computeOnServer(s -> (double) globik.distanceTo(player(s)));
+					double furthest = 0;
+					double closest = before;
+					int moving = -1;
+
+					for (int i = 0; i < 100; i++) {
+						this.context.waitTick();
+						Vec3 now = this.server.computeOnServer(s -> globik.position());
+						furthest = Math.max(furthest, now.subtract(start).horizontalDistance());
+						closest = Math.min(closest, this.server.computeOnServer(s -> (double) globik.distanceTo(player(s))));
+
+						if (moving < 0 && furthest > 0.3) {
+							moving = i;
+						}
+					}
+
+					String path = this.server.computeOnServer(s -> {
+						net.minecraft.world.level.pathfinder.Path route = globik.getNavigation().createPath(player(s), 0);
+						return route == null ? "none" : route.getNodeCount() + " steps, reaches " + route.canReach();
+					});
+					check(moving >= 0 && moving < 45 && closest < before - 5, "bumpy spot " + start + " side " + side[0] + "," + side[1] + ": starts after " + moving + " ticks, walks " + furthest + ", " + before + " -> " + closest + " blocks away (route: " + path + ")");
+				}
+			}
 		}
 	}
 }

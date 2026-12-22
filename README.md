@@ -20,7 +20,7 @@ He moves up a phase each time he loses a tenth of his 400 health, growing from 3
 
 | Phase | What's new |
 | --- | --- |
-| 1 | Chases, stomps and blows |
+| 1 | Chases, stomps and blows. If something blocks his way for too long, he barges through it |
 | 2 | Bigger, faster and stronger, as in every phase after this |
 | 3 | Smashes leaves, glass, snow and dirt |
 | 4 | Giant marshmallow form |
@@ -36,6 +36,6 @@ He moves up a phase each time he loses a tenth of his 400 health, growing from 3
 - **Keep your builds safe:** `/gamerule mob_griefing false` stops him breaking blocks. He is still dangerous.
 - **Screen shake too much?** Turn down *Distortion Effects* in the Accessibility settings.
 - **Meet him now:** use the GLOBIK Spawn Egg in creative mode, or `/summon globik:globik`.
-- He doesn't appear in Peaceful.
+- He doesn't appear in Peaceful, and fire and lava don't hurt him.
 - For multiplayer, the server and every player need the mod.
 - Data packs can change where he appears with the biome tag `globik:globik_spawns_in`.

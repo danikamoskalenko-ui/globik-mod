@@ -28,6 +28,7 @@ public class GlobikMod implements ModInitializer {
 					.clientTrackingRange(10)
 					.updateInterval(2)
 					.notInPeaceful()
+					.fireImmune() // He charges in a straight line, so lava can't be an easy way out.
 					.build(GLOBIK_KEY));
 
 	private static final ResourceKey<Item> EGG_KEY = ResourceKey.create(Registries.ITEM, id("globik_spawn_egg"));
