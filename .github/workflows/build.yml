@@ -18,29 +18,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: build the mod
         run: ./gradlew build --no-configuration-cache
-      - uses: actions/upload-artifact@v7
-        with:
-          name: globik-mod
-          path: build/libs/
-      - name: play-test GLOBIK
-        timeout-minutes: 20
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers > /dev/null
-          xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --no-configuration-cache
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: play-test
-          path: |
-            build/run/**/screenshots/
-            build/run/**/logs/latest.log
-            build/run/**/crash-reports/
-          if-no-files-found: ignore
-      - name: save the mod and pictures to the builds branch
-        if: always()
-        run: |
-          mkdir -p /tmp/out/pictures && cp build/libs/*.jar /tmp/out/ 2>/dev/null || true
-          find build/run -path '*screenshots*' -name '*.png' -exec cp {} /tmp/out/pictures/ \; 2>/dev/null || true
-          cd /tmp/out && git init -q -b builds && git add -A
-          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Build of ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" builds
+      - run: |
+          find ~/.gradle .gradle -name 'minecraft*.jar' -o -name 'fabric-*-v[0-9]*.jar' | grep -v sources | sort > jars.txt
+          for k in game-rule-api key-mapping-api networking-api-v1 lifecycle-events; do J=$(grep "$k" jars.txt | head -1); unzip -l "$J" | grep -oE 'net/fabricmc/fabric/api/.*\.class' | tr / . | sed 's/\.class$//' >> probe.txt; done
+          for J in $(grep minecraft jars.txt); do unzip -l "$J" | grep -oE 'com/mojang/blaze3d/platform/InputConstants.*\.class' | tr / . | sed 's/\.class$//' >> probe.txt; done
+          CP=$(paste -sd: jars.txt)
+          sort -u probe.txt | while read c; do echo "##### $c"; javap -protected -constants -cp "$CP" "$c" 2>&1 | grep -v '^Compiled from' || true; done

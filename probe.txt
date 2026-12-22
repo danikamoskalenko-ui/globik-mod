@@ -1,0 +1,16 @@
+net.minecraft.world.level.gamerules.GameRuleCategory
+net.minecraft.client.KeyMapping
+net.minecraft.client.KeyMapping$Category
+net.minecraft.client.User
+net.minecraft.server.MinecraftServer
+net.minecraft.server.players.NameAndId
+net.minecraft.world.entity.player.Player
+net.minecraft.world.entity.Entity
+net.minecraft.world.entity.LivingEntity
+net.minecraft.world.entity.projectile.ProjectileUtil
+net.minecraft.world.entity.Mob
+net.minecraft.world.entity.LivingEntity$Fallsounds
+net.minecraft.client.renderer.entity.EntityRendererProvider$Context
+net.minecraft.world.level.ClipContext
+net.minecraft.world.phys.BlockHitResult
+net.minecraft.client.player.LocalPlayer
