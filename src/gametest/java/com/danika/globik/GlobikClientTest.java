@@ -139,6 +139,10 @@ public class GlobikClientTest implements FabricClientGameTest {
 			for (int i = 0; i < 130; i++) {
 				context.waitTick();
 
+				if (i % 10 == 0) {
+					System.out.println("GLOBIK-TEST trace " + this.server.computeOnServer(s -> hunter.position() + " v " + hunter.getDeltaMovement() + " path " + hunter.getNavigation().getPath() + " done " + hunter.getNavigation().isDone() + " stuck " + hunter.getNavigation().isStuck() + " target " + (hunter.getTarget() != null) + " ground " + hunter.onGround()));
+				}
+
 				if (i == 70) {
 					context.takeScreenshot("6-chase");
 				}

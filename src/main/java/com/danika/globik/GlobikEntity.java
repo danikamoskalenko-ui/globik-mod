@@ -72,7 +72,7 @@ public class GlobikEntity extends Monster {
 	private static final EntityDataAccessor<Boolean> BLOWING = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.BOOLEAN);
 	private static final EntityDataAccessor<Boolean> MARSHMALLOW = SynchedEntityData.defineId(GlobikEntity.class, EntityDataSerializers.BOOLEAN);
 
-	private final ServerBossEvent bossBar = new ServerBossEvent(UUID.randomUUID(), Component.empty(), BossEvent.BossBarColor.WHITE, BossEvent.BossBarOverlay.NOTCHED_10);
+	private final ServerBossEvent bossBar = new ServerBossEvent(UUID.randomUUID(), barName(1), BossEvent.BossBarColor.WHITE, BossEvent.BossBarOverlay.NOTCHED_10);
 
 	// Server side
 	private double lastX;
@@ -109,6 +109,10 @@ public class GlobikEntity extends Monster {
 				.add(Attributes.FOLLOW_RANGE, 48)
 				.add(Attributes.KNOCKBACK_RESISTANCE, 1)
 				.add(Attributes.STEP_HEIGHT, 1.1);
+	}
+
+	private static Component barName(int phase) {
+		return Component.translatable("globik.boss_bar", phase, LAST_PHASE);
 	}
 
 	private static double speedIn(int phase) {
@@ -169,7 +173,7 @@ public class GlobikEntity extends Monster {
 		this.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(damageIn(phase));
 		this.getAttribute(Attributes.STEP_HEIGHT).setBaseValue(1.1 + 0.1 * phase);
 		this.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(phase >= LAST_PHASE ? 128 : 48);
-		this.bossBar.setName(Component.translatable("globik.boss_bar", phase, LAST_PHASE));
+		this.bossBar.setName(barName(phase));
 		this.bossBar.setColor(phase >= LAST_PHASE ? BossEvent.BossBarColor.RED : phase >= 5 ? BossEvent.BossBarColor.PINK : BossEvent.BossBarColor.WHITE);
 		this.bossBar.setDarkenScreen(phase >= LAST_PHASE);
 	}
@@ -249,7 +253,7 @@ public class GlobikEntity extends Monster {
 
 		if (target != null || this.getPhase() == 1 && this.getHealth() >= this.getMaxHealth()) {
 			this.alone = 0;
-		} else if (++this.alone > (this.getPhase() >= LAST_PHASE ? 100 : 1200)) {
+		} else if (++this.alone > (this.getPhase() >= LAST_PHASE ? 10 : 1200)) {
 			this.alone = 0;
 			this.calmDown(level);
 		}
@@ -380,7 +384,7 @@ public class GlobikEntity extends Monster {
 
 		for (int i = 0; i < 5; i++) {
 			Vec3 way = aim.add((this.random.nextDouble() - 0.5) * 0.45, (this.random.nextDouble() - 0.5) * 0.45, (this.random.nextDouble() - 0.5) * 0.45);
-			level.sendParticles(i < 2 ? ParticleTypes.CLOUD : ParticleTypes.SNOWFLAKE, mouthPos.x, mouthPos.y, mouthPos.z, 0, way.x, way.y, way.z, 0.9);
+			level.sendParticles(i == 0 && this.blowTicks % 3 == 0 ? ParticleTypes.CLOUD : ParticleTypes.SNOWFLAKE, mouthPos.x, mouthPos.y, mouthPos.z, 0, way.x, way.y, way.z, 0.9);
 		}
 
 		double power = 0.075 + 0.012 * this.getPhase();
